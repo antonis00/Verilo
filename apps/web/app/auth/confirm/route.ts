@@ -1,5 +1,6 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
+import { redirectTo } from "@/lib/redirect";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/safe-next";
 
@@ -10,17 +11,24 @@ import { safeNext } from "@/lib/safe-next";
 // cookie, so the link works even when it opens in another browser than the one that asked.
 const LINK_TYPES: EmailOtpType[] = ["email", "magiclink", "signup"];
 
+function originHost(origin: string): string | null {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null;
+  }
+}
+
 export function GET(request: NextRequest) {
-  const url = request.nextUrl.clone();
-  url.pathname = "/auth/continue";
-  return NextResponse.redirect(url, 303);
+  return redirectTo(`/auth/continue${request.nextUrl.search}`);
 }
 
 export async function POST(request: NextRequest) {
-  // Only from our own "Continue" page.
+  // Only from our own "Continue" page: the address the browser asked for (Host), which another
+  // site's page can't change, and not the server's own, which differs behind a proxy.
   const origin = request.headers.get("origin");
-  if (origin && origin !== request.nextUrl.origin) {
-    return NextResponse.redirect(new URL("/sign-in?error=link", request.url), 303);
+  if (origin && originHost(origin) !== request.headers.get("host")) {
+    return redirectTo("/sign-in?error=link");
   }
   const form = await request.formData();
   const tokenHash = String(form.get("token_hash") ?? "") || null;
@@ -41,10 +49,10 @@ export async function POST(request: NextRequest) {
           .maybeSingle();
         next = data?.onboarded_at ? "/" : "/welcome";
       }
-      return NextResponse.redirect(new URL(next, request.url), 303);
+      return redirectTo(next);
     }
     console.error("sign-in link rejected", { status: error.status, code: error.code });
   }
 
-  return NextResponse.redirect(new URL("/sign-in?error=link", request.url), 303);
+  return redirectTo("/sign-in?error=link");
 }

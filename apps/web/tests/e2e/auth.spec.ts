@@ -86,6 +86,12 @@ test("the link can't send a reader to another site", async ({ page }) => {
   await expect(page).toHaveURL(/^http:\/\/localhost:\d+\/sign-in/);
 });
 
+test("a sign-in link keeps the reader on the address they opened", async ({ request }) => {
+  const response = await request.get("/auth/confirm?token_hash=x&type=email", { maxRedirects: 0 });
+  expect(response.status()).toBe(303);
+  expect(response.headers().location).toBe("/auth/continue?token_hash=x&type=email");
+});
+
 test("signing in can't be posted from another site", async ({ request }) => {
   const response = await request.post("/auth/confirm", {
     headers: { Origin: "https://evil.example" },

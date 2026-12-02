@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { stopBriefing } from "@/lib/briefing-run";
 import { validUnsubscribe } from "@/lib/briefing-token";
+import { redirectTo } from "@/lib/redirect";
 
 // One-click unsubscribe (RFC 8058): the mail app POSTs here from the List-Unsubscribe header. A
 // GET (someone opening the link) goes to the page that asks first, since link scanners in mail
@@ -15,7 +16,5 @@ export async function POST(request: NextRequest) {
 }
 
 export function GET(request: NextRequest) {
-  const url = request.nextUrl.clone();
-  url.pathname = "/briefing/stop";
-  return NextResponse.redirect(url);
+  return redirectTo(`/briefing/stop${request.nextUrl.search}`, 307);
 }
