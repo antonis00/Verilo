@@ -179,6 +179,9 @@ def test_dates_are_compared_by_the_day_they_mean():
     # Relative dates mean nothing later, except inside a quotation; "in May" must be stated too.
     assert not dates_ok("It opened on Monday.", "It opened on Monday.")
     assert not dates_ok("It opens next week.", "It opens next week.")
+    both = "It opened on Monday and closes on 30 November."
+    assert not dates_ok(both, "It opened on Monday and closes on 30 November.")
+    assert dates_ok("It opened on Monday, 23 November.", "It opened on 23 November.")
     assert dates_ok('He said "we open on Monday".', 'He said "we open on Monday".')
     assert not dates_ok("It opened in May.", "It opened in July.")
     assert dates_ok("It may open.", "It might open.")

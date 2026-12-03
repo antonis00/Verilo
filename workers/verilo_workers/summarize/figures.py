@@ -127,13 +127,15 @@ def date_problems(text: str, passages: list[str]) -> list[str]:
                 weekday = -1
             if weekday != WEEKDAYS.index(named[1].lower()):
                 problems.append(f'"{named[1]}" is not the weekday of {m.group()}')
-    rest = QUOTED.sub(" ", DATE.sub(" ", text))
+    # A weekday written with its date ("Tuesday, 24 November") goes with it; one alone stays.
+    dated = re.sub(rf"{WEEKDAY.pattern},? (?={DATE.pattern})", "", text, flags=re.IGNORECASE)
+    rest = QUOTED.sub(" ", DATE.sub(" ", dated))
     if RELATIVE.search(rest):
         problems.append(
             f'"{RELATIVE.search(rest).group()}" means nothing to someone reading later: give the '
             "date only if a cited excerpt states it, or leave the timing out"
         )
-    elif WEEKDAY.search(rest) and not DATE.search(text):
+    elif WEEKDAY.search(rest):
         problems.append(
             f'"{WEEKDAY.search(rest).group()}" means nothing to someone reading later: leave it out'
         )
