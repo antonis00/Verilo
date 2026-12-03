@@ -187,6 +187,14 @@ def _elsewhere(problem: dict) -> str:
 NO_DIFFERENCE = {"", "none", "None", "no", "No", "n/a", "N/A", "nothing"}
 
 
+def _fault(v: dict) -> str:
+    """What the checker found wrong with a point: linked differently, or misleading on its own."""
+    said = [v.get(k) for k in ("differs", "alone")]
+    return "; ".join(
+        x.strip() for x in said if isinstance(x, str) and x.strip(" .\"'") not in NO_DIFFERENCE
+    )
+
+
 def _shown(v: dict, point: dict, texts: dict[str, str]) -> bool:
     """The checker's proof is real: the words it copied are in the point's cited excerpts."""
     words = v.get("words")
@@ -225,13 +233,35 @@ def _model_check(
         if not isinstance(verdict, str) or verdict not in VERDICTS:
             problems.append({"point": i, "verdict": "missing"})
         elif verdict != "supported":
-            reason = v.get("reason") or v.get("differs") or ""
+            reason = v.get("reason") or _fault(v)
             problems.append({"point": i, "verdict": verdict, "reason": reason})
-        elif isinstance(v.get("differs"), str) and v["differs"].strip(" .\"'") not in NO_DIFFERENCE:
-            # It named a difference and passed the point all the same.
-            problems.append({"point": i, "verdict": "not_supported", "reason": v["differs"]})
+        elif fault := _fault(v):
+            # It named a fault and passed the point all the same.
+            problems.append({"point": i, "verdict": "not_supported", "reason": fault})
         elif texts is not None and not _shown(v, points[i - 1], texts):
             problems.append({"point": i, "verdict": "missing", "reason": "its proof isn't there"})
+    places = {
+        i: v["place"].strip().lower()
+        for i, v in by_point.items()
+        if 1 <= i <= n_points and isinstance(v.get("place"), str) and v["place"].strip()
+    }
+    if len(set(places.values())) > 1:
+        for i in sorted(places):
+            # Two countries in one summary: a point that names nobody and nowhere could be either.
+            if not checks.named(points[i - 1]["text"]):
+                reason = "it doesn't say which country it is about, and the summary covers several"
+                problems.append({"point": i, "verdict": "not_supported", "reason": reason})
+    for pair in _list(data.get("conflicts")):
+        if (
+            isinstance(pair, list)
+            and len(pair) == 2
+            and all(isinstance(n, int) and 1 <= n <= n_points for n in pair)
+            and pair[0] != pair[1]
+        ):
+            reason = (
+                f"points {pair[0]} and {pair[1]} can't both be true: keep the newer, or say who"
+            )
+            problems.append({"point": max(pair), "verdict": "not_supported", "reason": reason})
     loaded = [
         w
         for w in _list(data.get("loaded_words"))

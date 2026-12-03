@@ -141,6 +141,17 @@ def names(text: str) -> set[str]:
     return {t for run in name_runs(text) for t in run}
 
 
+def named(text: str) -> bool:
+    """Whether a point names anyone or anywhere (a month or weekday is no name)."""
+    text = figures.DATE.sub(" , ", text)
+    runs = [r for r in name_runs(text) if any(t.lower() not in NOT_NAMES for t in r)]
+    if runs:
+        return True
+    # A place may open the sentence: "Australia's inflation rose."
+    first = _token((text.split() or [""])[0]).lower()
+    return first in DEMONYMS or first in DEMONYMS.values() or first.endswith(("ian", "ia", "land"))
+
+
 def _flat(text: str) -> str:
     return normalise(text).replace(".", "")
 

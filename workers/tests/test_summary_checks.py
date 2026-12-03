@@ -328,6 +328,22 @@ def test_the_checker_must_show_the_words_and_point_out_no_difference():
     data = deepcopy(YES)
     data["points"][0]["differs"] = "given to the mayor"
     assert _model_check(data, points, texts).detail["problems"][0]["verdict"] == "not_supported"
+    data = deepcopy(YES)
+    data["points"][0]["alone"] = "which country?"
+    assert _model_check(data, points, texts).detail["problems"][0]["reason"] == "which country?"
+    assert not _model_check({**YES, "conflicts": [[1, 2]]}, points, texts).passed
+    assert _model_check({**YES, "conflicts": [[1, 1], [1, 9], 3]}, points, texts).passed
+    # Two countries, and a point that names neither.
+    two = [
+        {"text": "The price index rose 3.8% in October.", "sources": ["A1"]},
+        {"text": "Australia's inflation rose.", "sources": ["A2"]},
+    ]
+    where = deepcopy(YES)
+    where["points"][0]["place"], where["points"][1]["place"] = "United States", "Australia"
+    found = _model_check(where, two, texts).detail["problems"]
+    assert [p["point"] for p in found] == [1]
+    where["points"][1]["place"] = "United States"
+    assert _model_check(where, two, texts).passed
     # A repeated point is left out, never below two points.
     check = _model_check({**YES, "repeats": [2, 9, "x"]}, points, texts)
     assert len(_without_repeats(points, check)) == 2
