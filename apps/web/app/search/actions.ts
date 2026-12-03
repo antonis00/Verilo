@@ -21,7 +21,7 @@ export async function quickSearch(raw: unknown): Promise<QuickResult[] | null> {
     .slice(0, 200);
   if (query.length < 2) return [];
   if (!allow(`quick-search:${await clientIp()}`, 120, 60_000)) return null;
-  const results = await searchStories(query);
+  const { results } = await searchStories(query);
   return results.slice(0, QUICK_RESULTS).map((r) => ({
     id: r.id,
     title: r.title,

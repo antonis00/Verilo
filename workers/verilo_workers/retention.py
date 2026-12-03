@@ -46,7 +46,9 @@ def prune(conn: psycopg.Connection, now: datetime | None = None) -> dict[str, in
                  and not exists (select 1 from public.corrections c where c.story_id = stories.id)
                  and not exists (select 1 from public.stories f where f.follows = stories.id)
                  and not exists (select 1 from public.saved_stories v
-                                 where v.story_id = stories.id)""",
+                                 where v.story_id = stories.id)
+                 and not exists (select 1 from public.reader_follows r
+                                 where r.story_id = stories.id)""",
                 (days(SINGLE_STORY_DAYS),),
             ).rowcount
             counts["single-article stories"] += deleted

@@ -8,7 +8,7 @@ export async function GET() {
   const reader = await getReader();
   if (!reader) return new NextResponse(null, { status: 401 });
   const db = await createClient();
-  const [profile, preferences, topics, sources, briefing, briefings, saved, own] =
+  const [profile, preferences, topics, sources, briefing, briefings, saved, own, follows] =
     await Promise.all([
       db
         .from("profiles")
@@ -37,6 +37,10 @@ export async function GET() {
         .from("reader_own_sources")
         .select("added_at, own_sources (kind, url, title)")
         .eq("user_id", reader.id),
+      db
+        .from("reader_follows")
+        .select("created_at, query, stories (title)")
+        .eq("user_id", reader.id),
     ]);
   const body = {
     exported_at: new Date().toISOString(),
@@ -48,6 +52,7 @@ export async function GET() {
     briefings_sent: briefings.data,
     saved_stories: saved.data,
     own_sources: own.data,
+    follows: follows.data,
   };
   return new NextResponse(JSON.stringify(body, null, 2), {
     headers: {

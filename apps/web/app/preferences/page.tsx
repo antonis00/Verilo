@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { FollowsForm } from "@/components/follows-form";
+import { myFollows } from "@/lib/follows-db";
 import { BriefingForm } from "@/components/briefing-form";
 import { OwnSourcesForm } from "@/components/own-sources-form";
 import { PreferencesForm } from "@/components/preferences-form";
@@ -46,7 +48,7 @@ export default function MyNewsPage() {
 async function Settings() {
   const reader = await requireReader("/preferences");
   const supabase = await createClient();
-  const [saved, topicList, outletList, briefing, own] = await Promise.all([
+  const [saved, topicList, outletList, briefing, own, follows] = await Promise.all([
     loadPreferences(reader.id),
     topics(),
     outlets(),
@@ -56,6 +58,7 @@ async function Settings() {
       .eq("user_id", reader.id)
       .maybeSingle<SettingsRow>(),
     ownSources(),
+    myFollows(),
   ]);
   return (
     <>
@@ -71,6 +74,7 @@ async function Settings() {
           </p>
         ) : null}
         <div className="mt-10">
+          <FollowsForm follows={follows} />
           <PreferencesForm
             mode="preferences"
             topics={topicList}
@@ -92,9 +96,9 @@ async function Settings() {
             Your data
           </h2>
           <p className="meta mt-1">
-            Verilo keeps your email address, the choices on this page (your own sources too), the
-            stories you saved and the dates of the briefings it sent you. Nothing else, and nothing
-            is sold or shared for advertising.
+            Verilo keeps your email address, the choices on this page (your own sources and what you
+            follow too), the stories you saved and the dates of the briefings it sent you. Nothing
+            else, and nothing is sold or shared for advertising.
           </p>
           <p className="mt-4">
             <a href="/api/account/export" download>

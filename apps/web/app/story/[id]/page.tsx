@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
 import { StorySummary } from "@/components/story-summary";
+import { FollowButton } from "@/components/follow-button";
 import { ReportMistake } from "@/components/report-mistake";
 import { MarkRead } from "@/components/visit";
 import { SaveStory } from "@/components/save-story";
@@ -55,16 +56,21 @@ async function SaveControl({ storyId }: { storyId: number }) {
   const reader = await getReader();
   if (!reader) return null;
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("saved_stories")
-    .select("story_id")
-    .eq("user_id", reader.id)
-    .eq("story_id", storyId)
-    .maybeSingle();
+  const mine = (table: "saved_stories" | "reader_follows") =>
+    supabase
+      .from(table)
+      .select("story_id")
+      .eq("user_id", reader.id)
+      .eq("story_id", storyId)
+      .maybeSingle();
+  const [saved, followed] = await Promise.all([mine("saved_stories"), mine("reader_follows")]);
   return (
-    <p className="mt-3">
-      <SaveStory storyId={storyId} saved={Boolean(data)} />
-    </p>
+    <div className="mt-3 flex flex-wrap items-center gap-x-6">
+      <span>
+        <SaveStory storyId={storyId} saved={Boolean(saved.data)} />
+      </span>
+      <FollowButton storyId={storyId} label="this story" following={Boolean(followed.data)} plain />
+    </div>
   );
 }
 

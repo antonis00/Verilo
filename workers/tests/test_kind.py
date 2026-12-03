@@ -150,6 +150,12 @@ SIGNS = [
 ]
 
 
+def test_a_paper_s_company_press_releases_are_sponsored():
+    release = ("https://cyprus-mail.com/2026/12/03/x", "Firm wins award")
+    assert classify(*release, ["Company News"])[0] == "sponsored"
+    assert classify(*release, ["Cyprus News"])[0] == NEWS
+
+
 @pytest.mark.parametrize(("url", "title", "snippet", "expected"), SIGNS)
 def test_signs_of_opinion_in_links_headlines_and_excerpts(url, title, snippet, expected):
     assert classify(url, title, [], snippet)[0] == expected

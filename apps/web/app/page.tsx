@@ -3,8 +3,11 @@ import { Suspense, type ReactNode } from "react";
 import { FrontPage } from "@/components/front-page";
 import { OwnItems } from "@/components/own-items";
 import { getReader } from "@/lib/auth";
-import { isPersonal, NO_PREFERENCES, rank } from "@/lib/feed";
-import { cacheStories, candidateCards, topicNames } from "@/lib/news";
+import { FollowBlocks } from "@/components/follow-blocks";
+import { isPersonal, NO_PREFERENCES, rank, rankTopic } from "@/lib/feed";
+import { arrange, TOPIC_BLOCKS, type Block } from "@/lib/follows";
+import { followBlocks, myFollows } from "@/lib/follows-db";
+import { cacheStories, candidateCards, topicNames, topics } from "@/lib/news";
 import { ownItems, ownSources } from "@/lib/own-sources-db";
 import { toRanking } from "@/lib/preferences";
 import { loadPreferences } from "@/lib/reader-preferences";
@@ -48,26 +51,52 @@ async function ReaderFront() {
   const reader = await getReader();
   if (!reader) return <GeneralFront />;
   const saved = await loadPreferences(reader.id);
-  if (!saved.onboarded) return <GeneralFront />;
+  const mine = await myFollows();
+  if (!saved.onboarded && !mine.length) return <GeneralFront />;
 
-  const [cards, names, now, own, items] = await Promise.all([
+  const [cards, names, now, own, items, named, topicList] = await Promise.all([
     candidateCards(),
     topicNames(),
     requestTime(),
     ownSources(),
     ownItems(FROM_YOURS),
+    followBlocks(mine),
+    topics(),
   ]);
   const prefs = toRanking(saved.input);
-  const personal = isPersonal(prefs);
+  const personal = isPersonal(prefs) || mine.length > 0;
+  const ranked = rank(cards, prefs, now, { topicNames: names });
+  // After the lead and its three: a block for each thing followed, then for the first topics.
+  const ofTopics: Block[] = prefs.followTopics.slice(0, TOPIC_BLOCKS).flatMap((id) => {
+    const topic = topicList.find((t) => t.id === id);
+    if (!topic) return [];
+    const stories = rankTopic(cards, id, prefs, now, names).top.map((r) => ({
+      id: r.card.id,
+      headline: r.headline,
+      outlets: r.outlets,
+      updated: r.card.last_published_at,
+    }));
+    return [{ key: `t${id}`, label: topic.name, href: `/topic/${topic.slug}`, stories }];
+  });
+  const first = ranked.top.slice(0, 4);
+  const follows = arrange([...named, ...ofTopics], new Set(first.map((r) => r.card.id)));
+  const rest = ranked.top.slice(4).filter((r) => !follows.used.has(r.card.id));
+  const page = follows.blocks.length
+    ? {
+        top: [...first, ...rest].slice(0, WITH_BLOCKS),
+        alsoImportant: ranked.alsoImportant.filter((r) => !follows.used.has(r.card.id)),
+      }
+    : ranked;
   return (
     <>
       {shouldRemind(reader.trial) ? <TrialNotice line={trialLine(reader.trial)!} /> : null}
       <FrontPage
-        page={rank(cards, prefs, now, { topicNames: names })}
+        page={page}
         topicNames={names}
         now={now}
         personal={personal}
         since
+        follows={<FollowBlocks blocks={follows.blocks} quiet={follows.quiet} now={now} />}
         extra={
           own.sources.length && items.length ? (
             <FromYourSources>
@@ -81,6 +110,8 @@ async function ReaderFront() {
 }
 
 const FROM_YOURS = 5;
+// Stories in the main list when blocks of what the reader follows are on the page too.
+const WITH_BLOCKS = 16;
 
 // The reader's own sources, apart from Verilo's stories and said to be unchecked.
 function FromYourSources({ children }: { children: ReactNode }) {

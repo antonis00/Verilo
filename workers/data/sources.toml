@@ -1133,3 +1133,42 @@ basis = "English service of Estonia's public broadcaster, independent by law."
 feeds = [
   { url = "https://news.err.ee/rss", section = "top", poll = 15 },
 ]
+
+[[source]]
+slug = "cyprus-mail"
+name = "Cyprus Mail"
+homepage = "https://cyprus-mail.com"
+country = "CY"
+kind = "newspaper"
+tier = 2
+lean = "center"
+basis = "Cyprus's long-standing English-language newspaper; generally rated reliable. On the Cyprus problem it reports from the Greek Cypriot side. Company press releases are marked as sponsored. Lean nominal."
+feeds = [
+  { url = "https://cyprus-mail.com/feed", section = "top", poll = 30 },
+]
+
+[[source]]
+slug = "to-vima"
+name = "To Vima"
+homepage = "https://www.tovima.com"
+country = "GR"
+kind = "newspaper"
+tier = 2
+lean = "center"
+basis = "English edition of one of Greece's main newspapers (Alter Ego Media); generally rated reliable, centre to centre-left at home. Also carries articles licensed from the Financial Times and others."
+feeds = [
+  { url = "https://www.tovima.com/feed/", section = "top", poll = 30 },
+]
+
+[[source]]
+slug = "keep-talking-greece"
+name = "Keep Talking Greece"
+homepage = "https://www.keeptalkinggreece.com"
+country = "GR"
+kind = "digital"
+tier = 3
+lean = "lean_left"
+basis = "Small independent English-language news site on Greece, often critical of the government; tier 3 (shown with a label, never summarised) for its limited record and mix of news and comment."
+feeds = [
+  { url = "https://www.keeptalkinggreece.com/feed/", section = "top", poll = 60 },
+]

@@ -136,6 +136,8 @@ def classify(
     for label, pattern in _SPONSORED_TITLES:
         if pattern.search(title):
             return SPONSORED, label
+    if urlsplit(url).netloc.endswith("cyprus-mail.com") and "company news" in lowered_tags:
+        return SPONSORED, "this paper's company press releases"
     if hit := lowered_tags & SPONSORED_TAGS:
         return SPONSORED, f"feed category “{sorted(hit)[0]}”"
 

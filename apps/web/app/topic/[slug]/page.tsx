@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { FollowButton } from "@/components/follow-button";
 import { FrontPage } from "@/components/front-page";
 import { getReader } from "@/lib/auth";
 import { NO_PREFERENCES, rankTopic } from "@/lib/feed";
@@ -50,6 +51,16 @@ async function Section({ params }: Pick<PageProps<"/topic/[slug]">, "params">) {
           {page.top.length} {page.top.length === 1 ? "story" : "stories"} from the last{" "}
           {CANDIDATE_HOURS / 24} days
         </p>
+        {saved ? (
+          <p className="mt-3">
+            <FollowButton
+              key={topic.id}
+              topicId={topic.id}
+              label={topic.name}
+              following={saved.input.followTopics.includes(topic.id)}
+            />
+          </p>
+        ) : null}
       </header>
       <FrontPage
         page={page}

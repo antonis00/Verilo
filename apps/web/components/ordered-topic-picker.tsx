@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { FollowButton } from "@/components/follow-button";
+import { cleanQuery } from "@/lib/follows";
 import { searchTopics, type SearchableTopic } from "@/lib/topic-search";
 
 // Following topics, in order. The topics followed sit at the top, black, in the order they lead
@@ -265,6 +267,16 @@ export function OrderedTopicPicker<T extends SearchableTopic>({
             </button>
           ))}
         </div>
+        {searching && cleanQuery(query) ? (
+          <p className="mt-3">
+            <FollowButton
+              key={query.trim()}
+              query={query.trim()}
+              label={`the words “${query.trim()}”`}
+              following={false}
+            />
+          </p>
+        ) : null}
         <p className="meta mt-3" aria-live="polite">
           {searching
             ? toAdd.length

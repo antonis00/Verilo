@@ -166,9 +166,13 @@ test("the welcome wizard saves choices that shape the front page and settings", 
     await expect(
       page.getByRole("complementary", { name: "Make this front page yours" }),
     ).toHaveCount(0);
-    const story = page.getByRole("article").filter({ hasText: headline });
+    // Among the first four with its reason, or in the block of the topic followed.
+    const story = page
+      .getByRole("article")
+      .filter({ hasText: headline })
+      .or(page.getByRole("region", { name: topicName, exact: true }).filter({ hasText: headline }));
     await expect(story).toBeVisible();
-    await expect(story).toContainText(`You follow ${topicName}`);
+    await expect(story).toContainText(topicName);
     // The hidden outlet doesn't appear on the card.
     await expect(story).not.toContainText(`${slug}-b`);
 

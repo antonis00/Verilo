@@ -230,24 +230,57 @@ export type SearchResult = {
   line: string | null;
 };
 
-// Stories matching a reader's words (search_stories: full-text over headlines and excerpts).
-export async function searchStories(query: string): Promise<SearchResult[]> {
+export type SearchSort = "best" | "newest";
+export type Found = {
+  results: SearchResult[];
+  // The words searched for when the reader's own found nothing: a spelling, or any of the words.
+  instead: { query: string; how: "spelling" | "any" } | null;
+};
+
+async function searchIds(query: string, sort: SearchSort): Promise<number[]> {
+  const { data, error } = await publicClient().rpc("search_stories", {
+    p_query: query,
+    p_limit: 30,
+    p_sort: sort,
+  });
+  if (error) console.error("search failed", error.message);
+  return ((data ?? []) as { story_id: number }[]).map((h) => h.story_id);
+}
+
+// The cards of these stories, for lists that show a headline and its outlets.
+export async function searchCards(ids: number[]): Promise<Card[]> {
   "use cache";
   cacheStories();
-  const db = publicClient();
-  const { data: hits, error } = await db.rpc("search_stories", { p_query: query, p_limit: 30 });
-  if (error) {
-    console.error("search failed", error.message);
-    return [];
-  }
-  const ids = ((hits ?? []) as { story_id: number }[]).map((h) => h.story_id);
-  if (!ids.length) return [];
-  const { data } = await db
+  const { data, error } = await publicClient()
     .from("story_cards_brief")
     .select("id, title, last_published_at, outlet_count, summary, articles")
     .in("id", ids);
-  const byId = new Map(((data ?? []) as Card[]).map((c) => [c.id, c]));
-  return ids
+  if (error) console.error("story list failed", error.message);
+  return (data ?? []) as Card[];
+}
+
+// Stories matching a reader's words (search_stories: full-text over headlines and excerpts). When
+// nothing matches: the closest spelling, then any of the words, saying which.
+export async function searchStories(query: string, sort: SearchSort = "best"): Promise<Found> {
+  "use cache";
+  cacheStories();
+  let ids = await searchIds(query, sort);
+  let instead: Found["instead"] = null;
+  if (!ids.length) {
+    const { data } = await publicClient().rpc("search_suggestion", { p_query: query });
+    if (typeof data === "string" && data) {
+      ids = await searchIds(data, sort);
+      if (ids.length) instead = { query: data, how: "spelling" };
+    }
+    const words = query.match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+    if (!ids.length && words.length > 1) {
+      ids = await searchIds(words.slice(0, 8).join(" or "), sort);
+      if (ids.length) instead = { query: words.join(", "), how: "any" };
+    }
+  }
+  if (!ids.length) return { results: [], instead: null };
+  const byId = new Map((await searchCards(ids)).map((c) => [c.id, c]));
+  const results = ids
     .map((id) => byId.get(id))
     .filter((c): c is Card => c !== undefined)
     .map((c) => ({
@@ -260,4 +293,5 @@ export async function searchStories(query: string): Promise<SearchResult[]> {
         c.articles.find((a) => a.kind === "news" && a.snippet)?.snippet ??
         null,
     }));
+  return { results, instead };
 }

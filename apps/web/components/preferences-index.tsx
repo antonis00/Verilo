@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 // section being read; on a phone a row of links under the title that scrolls sideways.
 
 export const SETTINGS_SECTIONS = [
+  { id: "follows", label: "What you follow" },
   { id: "settings-topics", label: "Topics" },
   { id: "settings-places", label: "Places" },
   { id: "settings-outlets", label: "Outlets" },

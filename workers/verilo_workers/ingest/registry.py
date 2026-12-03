@@ -20,6 +20,7 @@ REGION_OF = {
     "GB": "uk-ireland", "IE": "uk-ireland",
     "DE": "europe", "FR": "europe", "BE": "europe", "UA": "europe", "NL": "europe",
     "IT": "europe", "ES": "europe", "PL": "europe", "EE": "europe",
+    "GR": "europe", "CY": "europe",
     "QA": "middle-east", "AE": "middle-east", "SA": "middle-east", "IL": "middle-east",
     "TR": "middle-east",
     "ZA": "africa", "KE": "africa", "NG": "africa", "GH": "africa",

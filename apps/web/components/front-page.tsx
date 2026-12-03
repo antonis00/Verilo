@@ -18,6 +18,8 @@ type Props = {
   topicSlug?: string;
   // The front page's line on what is new since the last visit.
   since?: boolean;
+  // What the reader follows, after the lead and its side stories.
+  follows?: ReactNode;
   // Shown before the end: the reader's own sources, on their front page.
   extra?: ReactNode;
 };
@@ -33,6 +35,7 @@ export function FrontPage({
   empty,
   topicSlug,
   since = false,
+  follows,
   extra,
 }: Props) {
   const [lead, ...rest] = page.top;
@@ -90,6 +93,8 @@ export function FrontPage({
           ))}
         </ol>
       </section>
+
+      {follows}
 
       {grid.length ? (
         <ol className="grid gap-x-10 border-b border-rule md:grid-cols-3">
