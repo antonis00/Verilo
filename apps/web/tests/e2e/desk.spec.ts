@@ -5,6 +5,12 @@ import { makeEditor, removeStory, seedStory, seedSummary } from "./supabase-admi
 
 const unique = uniqueName;
 
+test("the desk is not found for visitors behind an https proxy", async ({ request }) => {
+  const response = await request.get("/desk", { headers: { "X-Forwarded-Proto": "https" } });
+  expect(response.status()).toBe(404);
+  expect(await response.text()).toContain("<!DOCTYPE html>");
+});
+
 test("the desk is not found for visitors and ordinary readers", async ({ page }, info) => {
   const missing = await page.goto("/desk");
   expect(missing?.status()).toBe(404);

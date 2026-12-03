@@ -62,6 +62,9 @@ export async function updateSession(request: NextRequest) {
       // Rewriting to a path with no page renders the site's not-found page with status 404.
       const url = request.nextUrl.clone();
       url.pathname = "/_not-found-internal";
+      // Behind an https proxy on this computer, the app itself still answers plain http. With
+      // https here, Next.js took it for another site and failed to reach it.
+      if (url.hostname === "localhost") url.protocol = "http:";
       url.search = "";
       return withCookies(NextResponse.rewrite(url), response);
     }
