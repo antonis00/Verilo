@@ -140,6 +140,12 @@ SIGNS = [
     ("https://www.theguardian.com/business/x", "Burnham must choose | Nils Pratley", "", OPINION),
     ("https://www.bloomberg.com/news/videos/y", "Dell Raises Outlook | Closing Bell", "", NEWS),
     ("https://www.cbsnews.com/video/z", "Trump meets Xi | Special Report", "", NEWS),
+    ("https://en.yna.co.kr/1", "(EDITORIAL from The Korea Times on Dec. 3)", "", OPINION),
+    ("https://x.test/2", "Editorial board of the paper resigns", "", NEWS),
+    ("https://x.test/3", "Best of cartoons: the week in pictures", "", OPINION),
+    ("https://x.test/4", "Cartoon Network owner sells studio", "", NEWS),
+    ("https://www.premiumtimesng.com/x", "Naira's long road, By Tope Fasua", "", OPINION),
+    ("https://www.premiumtimesng.com/y", "Court jails man, by 2027", "", NEWS),
     ("https://www.bloomberg.com/news/w", "Dollar Gains: Market Analysis", "", "analysis"),
 ]
 

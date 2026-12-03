@@ -41,7 +41,9 @@ military, a report, an NGO, intelligence services, one side of a conflict \
 what an excerpt attributes to someone. Never invent a source ("analysts say", "officials say"): if \
 the excerpt names nobody, name the outlet ("The BBC reports...").
 - Don't join facts that stand side by side: say one thing caused, included or led to another \
-only if an excerpt says so, and keep who did, said or learned each thing as the excerpt has it.
+only if an excerpt says so, and keep who did, said or learned each thing as the excerpt has it. \
+What an excerpt says about a person in passing ("Smith, whose seat is at risk, said...") is the \
+outlet's, not theirs.
 - Each point is clear read on its own: name the person, country or organisation it is about and \
 say what a figure counts ("5,258 heat deaths", "US inflation"). If the excerpts cover two \
 countries or events, write about the one most of them report; a point on another one names it.

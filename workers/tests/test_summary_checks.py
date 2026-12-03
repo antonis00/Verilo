@@ -460,3 +460,23 @@ def test_summary_points_carry_their_own_topics():
     assert "football" not in tagged[1]["topics"]
     assert tagged[0]["text"] == points[0]["text"]
     assert bullet_topics([]) == []
+
+
+def test_an_aside_about_a_person_is_not_what_they_said():
+    cited = {
+        "A1": "PBS NewsHour: Vance, whose own political future has been jeopardized by the party's "
+        "historic defeat as he weighs a 2028 campaign, told students he had looked inward.",
+        "A2": "The New York Times: Vance urges reflection after the election.",
+    }
+    wrong = {
+        "text": "Vance said his political future was jeopardized by the historic defeat.",
+        "sources": ["A1", "A2"],
+    }
+    right = {"text": "Vance told students he had looked inward.", "sources": ["A1"]}
+    outlet = {
+        "text": "PBS NewsHour reports Vance's political future has been jeopardized.",
+        "sources": ["A1"],
+    }
+    r = by_name(checks.run([wrong, right, outlet], cited))["speaker"]
+    assert [p["point"] for p in r.detail["problems"]] == [1]
+    assert any("jeopardized" in line for line in feedback([r]))

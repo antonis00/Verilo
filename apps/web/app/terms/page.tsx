@@ -74,8 +74,9 @@ export default function TermsPage() {
               any other professional advice, and nothing here is a recommendation to act.
             </li>
             <li>
-              The tier and lean we give each outlet are our own editorial judgement, explained on
-              the site, not statements of fact about any outlet.
+              The tier and lean we give each outlet are our own editorial judgement, explained on{" "}
+              <Link href="/outlets">Outlets and ratings</Link>, not statements of fact about any
+              outlet.
             </li>
             <li>
               Showing an outlet&rsquo;s report doesn&rsquo;t mean we agree with it or vouch for it.

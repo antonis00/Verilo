@@ -94,6 +94,19 @@ describe("score", () => {
     expect(r.visible.map((a) => a.source_id)).toEqual([1]);
   });
 
+  it("keeps the story's headline when its outlet has since reported something else", () => {
+    const c = card(1, [
+      { ...article(1, { tier: 1, title: "Drones cross Estonia" }), sim: 0.76 },
+      { ...article(2, { title: "Strikes hit Kyiv again" }), sim: 0.95 },
+    ]);
+    c.title = "Strikes on Ukraine kill 25";
+    c.title_source_id = 1;
+    expect(score(c, NO_PREFERENCES, NOW)!.headline).toBe("Strikes on Ukraine kill 25");
+    // Its excerpt and stand-in headline come from the report closest to the event.
+    expect(score(c, NO_PREFERENCES, NOW)!.lead.source_id).toBe(2);
+    expect(score(c, prefs({ hideSources: [1] }), NOW)!.headline).toBe("Strikes hit Kyiv again");
+  });
+
   it("uses another headline when the story's comes from a hidden outlet", () => {
     const c = card(
       1,

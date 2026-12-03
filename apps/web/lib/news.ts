@@ -30,7 +30,7 @@ const SHARED_CANDIDATES = 400;
 const SINGLE_CANDIDATES = 150;
 const SINGLE_HOURS = 12;
 const CARD_COLUMNS =
-  "id, title, first_published_at, last_published_at, article_count, outlet_count, articles, topic_ids, summary, follows, places";
+  "id, title, title_source_id, first_published_at, last_published_at, article_count, outlet_count, articles, topic_ids, summary, follows, places";
 
 // From story_cards_brief: one report per outlet, excerpts trimmed (migration 28); story pages
 // read the full story_cards.
@@ -103,6 +103,25 @@ export async function outlets(): Promise<Outlet[]> {
     .order("name");
   if (error) console.error("outlets failed", error.message);
   return data ?? [];
+}
+
+export type RatedOutlet = Outlet & {
+  homepage: string;
+  rating_basis: string;
+  reviewed_on: string | null;
+};
+
+// For the public list of outlets: each with the reason for its ratings.
+export async function ratedOutlets(): Promise<RatedOutlet[]> {
+  "use cache";
+  cacheReference();
+  const { data, error } = await publicClient()
+    .from("sources")
+    .select("id, name, country, region, tier, lean, kind, homepage, rating_basis, reviewed_on")
+    .eq("status", "active")
+    .order("name");
+  if (error) console.error("rated outlets failed", error.message);
+  return (data ?? []) as RatedOutlet[];
 }
 
 export async function topicNames(): Promise<Map<number, string>> {

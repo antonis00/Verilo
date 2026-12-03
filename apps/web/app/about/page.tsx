@@ -90,6 +90,96 @@ export default function AboutPage() {
           </article>
         ))}
       </section>
+
+      <div className="mt-12 grid gap-10 border-t-[3px] border-double border-ink pt-8 md:grid-cols-2 md:gap-12">
+        <section aria-labelledby="ratings">
+          <h2 id="ratings" className="scroll-mt-6 text-xl">
+            What the labels mean
+          </h2>
+          <p className="mt-3 text-ink-muted">
+            Verilo’s editor sets these labels. They are our judgement, not facts about an outlet.{" "}
+            <Link href="/outlets">Every outlet’s labels and the reason for them</Link>.
+          </p>
+          <dl className="mt-4 space-y-3">
+            <div>
+              <dt className="font-semibold">Fact base</dt>
+              <dd className="text-ink-muted">
+                Mostly public broadcasters and news agencies with a duty to be fair. A summary needs
+                at least one.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Reputable</dt>
+              <dd className="text-ink-muted">
+                Their news reporting is generally reliable. Summaries may use it.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Lower reliability</dt>
+              <dd className="text-ink-muted">
+                Shown with this label and never used in a summary. You can hide them all in
+                Preferences.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Left, Lean left, Centre, Lean right, Right</dt>
+              <dd className="text-ink-muted">
+                Where an outlet’s news reporting leans, on the US and UK scale. For outlets
+                elsewhere this is only a rough guide. If an outlet is owned or paid for by a state,
+                its reason says so.
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section aria-labelledby="order">
+          <h2 id="order" className="text-xl">
+            How stories are ordered
+          </h2>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-ink-muted">
+            <li>Stories that more outlets report come first, and newer ones beat older ones.</li>
+            <li>Reports from more reliable outlets count a little more.</li>
+            <li>
+              With an account, the topics, outlets and places you chose move their stories up. Each
+              card says why it is there.
+            </li>
+            <li>
+              No more than three stories on one topic are in the first ten, and “Also important
+              today” shows big stories outside your choices.
+            </li>
+            <li>Nobody can pay to be on the page, and what you read doesn’t change the order.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="grouping">
+          <h2 id="grouping" className="text-xl">
+            How a story is made
+          </h2>
+          <p className="mt-3 text-ink-muted">
+            A computer compares the headlines and excerpts of new articles and puts those on the
+            same event together. It is sometimes wrong: an article can land in the wrong story, or
+            one event can become two stories. A story stays open for three days; later news starts a
+            new one that links back to it. The headline comes from one of the outlets.
+          </p>
+        </section>
+
+        <section aria-labelledby="summaries">
+          <h2 id="summaries" className="text-xl">
+            How a summary is made
+          </h2>
+          <p className="mt-3 text-ink-muted">
+            An AI model writes it from the outlets’ headlines and excerpts only. Programs check that
+            every number, name, date and quotation is in the reports it cites, and a different AI
+            model checks every point. A summary that fails isn’t shown. Mistakes still get through,
+            so every point links to its reports, and you can report a mistake under any story. Wrong
+            summaries are removed and listed in <Link href="/corrections">Corrections</Link>.
+          </p>
+          <p className="mt-3 text-ink-muted">
+            A story has no summary when too few reliable outlets report it, when they all lean the
+            same way, when a summary failed its checks, or when it is still waiting its turn.
+          </p>
+        </section>
+      </div>
     </>
   );
 }

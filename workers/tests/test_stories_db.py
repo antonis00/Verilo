@@ -8,7 +8,13 @@ import psycopg
 import pytest
 from pgvector.psycopg import register_vector
 
-from verilo_workers.cluster.stories import cluster_pending, merge_close
+from verilo_workers.cluster.stories import (
+    Member,
+    Story,
+    cluster_pending,
+    headline_numbers,
+    merge_close,
+)
 from verilo_workers.config import DATABASE_URL
 from verilo_workers.ingest import store
 from verilo_workers.ingest.registry import parse
@@ -330,3 +336,47 @@ def test_grouping_skips_articles_whose_embedding_was_pruned(conn):
     # Used to fail: the pruned article's missing embedding broke the arithmetic.
     cluster_pending(conn, NOW, sources=list(ids(conn).values()))
     assert story_of(conn, new) is not None
+
+
+def _story(members):
+    """A story of (title, hours ago, similarity to the event) reports."""
+    base = unit(np.ones(384))
+    story = Story(1)
+    for i, (title, hours, similarity) in enumerate(members):
+        vector = unit(similarity * base + np.sqrt(1 - similarity**2) * np.eye(384)[i] * 1.0)
+        at = NOW - timedelta(hours=hours)
+        story.members.append(Member(i, i, 1, "news", title, at, vector))
+    return story
+
+
+def test_an_early_count_gives_way_to_a_later_headline():
+    story = _story(
+        [
+            ("Strikes on Ukraine leave 17 dead", 30, 0.96),
+            ("Strikes on Ukraine kill 25", 2, 0.95),
+            ("Drones cross Estonia", 1, 0.7),
+        ]
+    )
+    assert story.title() == "Strikes on Ukraine kill 25"
+
+
+def test_a_headline_older_than_the_summary_agrees_with_its_numbers():
+    story = _story([("Blast kills 17", 5, 0.96), ("Blast in city centre", 5, 0.92)])
+    assert story.title() == "Blast kills 17"
+    text = "The blast killed 25 people."
+    assert story.headline(text, NOW).title == "Blast in city centre"
+    # Newer than the summary: the headline may know more.
+    assert story.headline(text, NOW - timedelta(hours=9)).title == "Blast kills 17"
+    assert headline_numbers("AR-15 ban at COP31 in 2026") == set()
+
+
+def test_a_story_records_which_outlet_its_headline_came_from(conn):
+    e = unit(RNG.normal(size=384))
+    add(conn, SLUGS[0], "Live: Leaders agree a ceasefire", near(e, 0.99), 2)
+    cluster_pending(conn, NOW, sources=list(ids(conn).values()))
+    row = conn.execute(
+        """select st.title, s.slug from public.stories st
+           join public.sources s on s.id = st.title_source_id where s.slug = %s""",
+        (SLUGS[0],),
+    ).fetchone()
+    assert row == {"title": "Leaders agree a ceasefire", "slug": SLUGS[0]}

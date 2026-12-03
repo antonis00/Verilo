@@ -287,6 +287,30 @@ class CitedNames:
         return missing
 
 
+# What an outlet says about a person in passing, not what they said: "Vance, whose own future has
+# been jeopardized by the defeat, told students..." once became "Vance said his future was
+# jeopardized".
+_ASIDE = re.compile(r",\s+(?:who|whose|which)\s[^.]*?,")
+_SAID = re.compile(
+    r"\b(?:said|says|told|admitted|admits|acknowledged|conceded|warned|warns|called|described|"
+    r"argued|claimed|claims|stated|added|believes?|thinks?|insisted|suggested)\b(.*)",
+    re.DOTALL,
+)
+_PLAIN = {"about", "after", "before", "being", "could", "their", "there", "these", "would"}
+
+
+def aside_words(text: str, cited: str) -> list[str]:
+    """Words a point puts in someone's mouth that the excerpts use only in an aside about them.
+    Two or more make a misattribution; one may be a coincidence."""
+    said = _SAID.search(text)
+    asides = " ".join(m.group() for m in _ASIDE.finditer(cited))
+    if not said or not asides:
+        return []
+    rest = set(re.findall(r"[a-z]{5,}", normalise(_ASIDE.sub(" ", cited))))
+    inside = set(re.findall(r"[a-z]{5,}", normalise(asides))) - rest - _PLAIN
+    return sorted(inside & set(re.findall(r"[a-z]{5,}", normalise(said.group(1)))))
+
+
 def run(bullets: list[dict], passages: dict[str, str]) -> list[Check]:
     """`bullets`: [{"text": ..., "sources": ["A1", ...]}]; `passages`: {"A1": text, ...}."""
     results: list[Check] = []
@@ -299,6 +323,7 @@ def run(bullets: list[dict], passages: dict[str, str]) -> list[Check]:
             shape_problems.append(f"point {i} is empty or too long")
     results.append(Check("shape", not shape_problems, {"problems": shape_problems}))
 
+    said_problems = []
     citation_problems, number_problems, quote_problems, name_problems = [], [], [], []
     date_problems = []
     allowed_by = {pid: CitedNames(text) for pid, text in passages.items()}
@@ -320,6 +345,9 @@ def run(bullets: list[dict], passages: dict[str, str]) -> list[Check]:
             number_problems.append({"point": i, "number": n, "elsewhere": elsewhere})
         for problem in figures.date_problems(invisible(text), given):
             date_problems.append({"point": i, "date": problem})
+        words = aside_words(text, cited)
+        if len(words) >= 2:
+            said_problems.append({"point": i, "words": words})
         for q in quotes(text):
             if not _present(q, cited):
                 quote_problems.append({"point": i, "quote": q})
@@ -342,5 +370,6 @@ def run(bullets: list[dict], passages: dict[str, str]) -> list[Check]:
     results.append(Check("numbers", not number_problems, {"problems": number_problems}))
     results.append(Check("dates", not date_problems, {"problems": date_problems}))
     results.append(Check("quotes", not quote_problems, {"problems": quote_problems}))
+    results.append(Check("speaker", not said_problems, {"problems": said_problems}))
     results.append(Check("names", not name_problems, {"problems": name_problems}))
     return results

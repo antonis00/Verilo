@@ -170,8 +170,8 @@ def test_a_checked_summary_is_published_with_its_sources_and_shown_on_the_card(c
         "fake:writer-model",
         "fake:checker-model",
     )
-    # shape, citations, numbers, dates, quotes, names, model; the draft and the calls
-    assert row["checks"] == 9
+    # shape, citations, numbers, dates, quotes, speaker, names, model; the draft, the calls
+    assert row["checks"] == 10
     assert all(set(b["article_ids"]) <= set(row["article_ids"]) for b in row["bullets"])
     assert card(conn, sid)["bullets"][0]["text"].startswith("Officials said 40")
     # Nothing new since: not summarised again.

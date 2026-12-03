@@ -36,6 +36,8 @@ OPINION_TITLES = [
         r"[|–—-]\s*([\w' ]+ )?(opinion|letters?|editorial|comment|column)\s*$",
     ),
     ("headline is an editorial (“The … view on …”)", r"^the [\w’' .]+ view on "),
+    ("headline starts with (EDITORIAL…)", r"^\(?\s*editorial\b(?=[\s)]*(from|of|in)\b|\))"),
+    ("headline is a cartoon", r"^best of cartoons|^cartoons?\s*[:|]|\bcartoons? of the (week|day)"),
     ("headline is labelled OP-ED", r"\bop-ed\s*:"),
     ("headline is a letter to the editor", r"^letters? to the editor"),
     # Reviews are a critic's opinion of a film, book, game or show.
@@ -109,6 +111,8 @@ _LABEL = re.compile(r"\s*(OPINION|COMMENT|EDITORIAL|COLUMN|REVIEW|PERSPECTIVE|AN
 # Outlets that sign columns, and only columns, at the end of the headline: "... | Nils Pratley".
 _BYLINE = re.compile(r"\| [A-Z][\w'’.-]+(?: [A-Z][\w'’.-]+){1,3}$")
 _BYLINE_SITES = re.compile(r"//(?:www\.)?theguardian\.com/|//(?:www\.)?foxnews\.com/outkick")
+# Premium Times signs columns, and only columns: "Naira's long road, By Tope Fasua".
+_SIGNED = re.compile(r", By (?:[A-Z][\w'’.-]+ ?){2,5}$")
 # Dawn opens editorials and columns with a word in capitals ("THE collapse of climate talks..."),
 # and news with a dateline ("PARIS: ...").
 _DAWN = re.compile(r"[A-Z]{2,}[A-Z'’]* [a-z]")
@@ -148,6 +152,8 @@ def classify(
     if own_label and own_label[1] != "ANALYSIS":
         return OPINION, f"excerpt starts with {own_label[1]}:"
     if _BYLINE_SITES.search(url) and _BYLINE.search(title):
+        return OPINION, "headline signed by a columnist"
+    if urlsplit(url).netloc.endswith("premiumtimesng.com") and _SIGNED.search(title):
         return OPINION, "headline signed by a columnist"
     if urlsplit(url).netloc.endswith("dawn.com") and _DAWN.match(snippet):
         return OPINION, "opens like this paper's editorials"

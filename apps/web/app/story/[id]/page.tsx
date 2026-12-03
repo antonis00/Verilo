@@ -144,6 +144,8 @@ function Coverage({ outlets }: { outlets: CardArticle[] }) {
       </h2>
       <p className="meta mt-1">
         {outlets.length} {outlets.length === 1 ? "outlet" : "outlets"} with a news report
+        {" · "}
+        <Link href="/about#ratings">What these mean</Link>
       </p>
       <div className="mt-4">
         {rows(

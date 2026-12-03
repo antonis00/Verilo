@@ -31,12 +31,16 @@ import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
 
+from verilo_workers.summarize.checks import numbers
+
 JOIN_CENTRE = 0.75
 JOIN_MEMBER = 0.80
 MERGE_CENTRE = 0.85
 WINDOW = timedelta(hours=72)
 MAX_SPAN = timedelta(hours=72)  # a story's life, from its first article
 ANCHOR_SIZE = 5  # the opening articles that define what a story is about
+NEAR = 0.06  # headlines this close to the best one may stand for the story
+LATEST = timedelta(hours=12)
 ANCHOR = 0.70  # a new article's least similarity to the anchor's centre
 CANDIDATES = 5  # nearest stories tried for each article
 
@@ -85,15 +89,33 @@ class Story:
             return False
         return float(self.anchor @ m.vector) >= ANCHOR
 
-    def title(self) -> str:
-        """The headline that best represents the story: from a reputable outlet's news report
-        when there is one (never an opinion piece's headline), a plain report rather than a
-        question or a "Why..." explainer, closest to the centre; without agency prefixes."""
+    def headline(self, summary: str = "", summarised: datetime | None = None) -> "Member":
+        """The report whose headline best represents the story: from a reputable outlet's news
+        report when there is one (never an opinion piece's headline), a plain report rather than
+        a question or a "Why..." explainer, closest to the centre. Among headlines nearly as close
+        (NEAR), one from the story's latest hours, so an early count ("17 dead") doesn't stay over
+        a later one; and not one older than the checked summary giving a number the summary
+        doesn't."""
         centre = self.centre
         preferred = [m for m in self.members if m.kind == "news" and m.tier <= 2]
         pool = preferred or [m for m in self.members if m.kind == "news"] or self.members
         plain = [m for m in pool if not is_explainer(m.title)] or pool
-        return clean_headline(max(plain, key=lambda m: float(m.vector @ centre)).title)
+        if summary and summarised:
+            overtaken = [
+                m
+                for m in plain
+                if m.published_at < summarised and headline_numbers(m.title) - numbers(summary)
+            ]
+            plain = [m for m in plain if m not in overtaken] or plain
+        best = max(float(m.vector @ centre) for m in plain)
+        near = [m for m in plain if float(m.vector @ centre) >= best - NEAR]
+        latest = max(m.published_at for m in plain)
+        recent = [m for m in near if m.published_at >= latest - LATEST] or near
+        return max(recent, key=lambda m: float(m.vector @ centre))
+
+    def title(self) -> str:
+        """The story's headline, without agency prefixes."""
+        return clean_headline(self.headline().title)
 
 
 # Prefixes outlets put on headlines that aren't part of the news: "(LEAD)", "Live:", "WATCH:".
@@ -110,6 +132,12 @@ _EXPLAINER = re.compile(
 def clean_headline(title: str) -> str:
     cleaned = _PREFIX.sub("", title).strip()
     return cleaned[:1].upper() + cleaned[1:] if cleaned else title
+
+
+def headline_numbers(title: str) -> set[str]:
+    """Counts and amounts in a headline; not years or parts of names ("AR-15", "COP31")."""
+    title = re.sub(r"\b(?:19|20)\d\d\b|\b[A-Za-z]+-?\d+\w*", " ", title)
+    return numbers(title)
 
 
 def is_explainer(title: str) -> bool:
@@ -248,8 +276,18 @@ def cluster_pending(
 
 
 def _save(conn: psycopg.Connection, story: Story) -> None:
+    summary = None
+    if story.id is not None:
+        summary = conn.execute(
+            """select bullets, created_at from public.story_summaries
+               where story_id = %s and status = 'published'""",
+            (story.id,),
+        ).fetchone()
+    text = " ".join(b.get("text", "") for b in summary["bullets"]) if summary else ""
+    chosen = story.headline(text, summary["created_at"] if summary else None)
     values = {
-        "title": story.title(),
+        "title": clean_headline(chosen.title),
+        "title_source": chosen.source_id,
         "first": story.first,
         "last": story.last,
         "centre": story.centre,
@@ -259,15 +297,16 @@ def _save(conn: psycopg.Connection, story: Story) -> None:
     if story.id is None:
         story.id = conn.execute(
             """insert into public.stories (title, first_published_at, last_published_at, centroid,
-                 article_count, outlet_count, follows)
+                 article_count, outlet_count, follows, title_source_id)
                values (%(title)s, %(first)s, %(last)s, %(centre)s, %(articles)s, %(outlets)s,
-                       %(follows)s)
+                       %(follows)s, %(title_source)s)
                returning id""",
             {**values, "follows": story.follows.id if story.follows else None},
         ).fetchone()["id"]
     else:
         conn.execute(
-            """update public.stories set title = %(title)s, first_published_at = %(first)s,
+            """update public.stories set title = %(title)s, title_source_id = %(title_source)s,
+                 first_published_at = %(first)s,
                  last_published_at = %(last)s, centroid = %(centre)s,
                  article_count = %(articles)s, outlet_count = %(outlets)s
                where id = %(id)s""",
@@ -333,6 +372,26 @@ def merge_close(
                 _save(conn, big)
                 merges += 1
     return merges
+
+
+def retitle(conn: psycopg.Connection, story_ids: list[int]) -> int:
+    """Choose these stories' headlines again (after a new summary, or a change to the rules).
+    Stories any of whose articles have lost their embedding keep theirs."""
+    register_vector(conn)
+    rows = conn.execute(
+        f"""select {ARTICLE_COLUMNS} from public.articles a
+            join public.sources s on s.id = a.source_id
+            where a.story_id = any(%s) and not exists (
+              select 1 from public.articles b
+              where b.story_id = a.story_id and b.embedding is null)""",
+        (story_ids,),
+    ).fetchall()
+    stories: dict[int, Story] = {}
+    for r in rows:
+        stories.setdefault(r["story_id"], Story(r["story_id"])).members.append(_member(r))
+    for story in stories.values():
+        _save(conn, story)
+    return len(stories)
 
 
 def recluster_all(conn: psycopg.Connection, now: datetime | None = None) -> dict[str, int]:

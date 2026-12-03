@@ -22,11 +22,13 @@ export type CardArticle = {
   snippet: string;
   url: string;
   published_at: string | null;
+  sim?: number | null; // how close it was to its story when it joined
 };
 
 export type Card = {
   id: number;
   title: string;
+  title_source_id?: number | null; // the outlet the headline came from
   first_published_at: string;
   last_published_at: string;
   article_count: number;
@@ -106,17 +108,40 @@ function visibleArticles(card: Card, p: Preferences): CardArticle[] {
   );
 }
 
-// The article a card leads with: one from an outlet the reader follows, else the most trusted
-// outlet's news report, else anything visible.
+// In steps of 0.05, so the order is consistent.
+const closeness = (a: CardArticle) => Math.round((a.sim ?? 0) * 20);
+
+// The article a card leads with: one from an outlet the reader follows, else a reputable outlet's
+// news report, closest to what the story is about (in steps of 0.05), then the
+// most trusted; else anything visible. The most trusted alone once led a story on strikes in
+// Ukraine with a fact-base report on drones over Estonia.
 function chooseLead(visible: CardArticle[], followed: Set<number>): CardArticle {
   const news = visible.filter((a) => a.kind === "news");
   const pool = news.length ? news : visible;
   return [...pool].sort(
     (a, b) =>
       Number(followed.has(b.source_id)) - Number(followed.has(a.source_id)) ||
+      Number(a.tier === 3) - Number(b.tier === 3) ||
+      closeness(b) - closeness(a) ||
       a.tier - b.tier ||
       (b.snippet ? 1 : 0) - (a.snippet ? 1 : 0),
   )[0];
+}
+
+// Whether the story's own headline came from an outlet this reader doesn't see. An outlet with
+// other reports in the story still owns its headline, whichever report the card carries.
+function titleHidden(card: Card, visible: CardArticle[], p: Preferences): boolean {
+  const from = card.title_source_id;
+  if (from === undefined || from === null) {
+    // Not recorded: kept unless an outlet of this story is hidden and the headline may be its.
+    return (
+      visible.length < card.articles.length &&
+      card.articles.some((a) => a.title === card.title) &&
+      !visible.some((a) => a.title === card.title)
+    );
+  }
+  if (p.hideSources.includes(from)) return true;
+  return !p.showTier3 && card.articles.find((a) => a.source_id === from)?.tier === 3;
 }
 
 export function score(
@@ -162,8 +187,7 @@ export function score(
   if (outlets >= ALSO_IMPORTANT_MIN_OUTLETS) reasons.push(`Covered by ${outlets} outlets`);
 
   const lead = chooseLead(visible, followedSources);
-  // The story's own headline, unless it came from an outlet this reader has hidden.
-  const headline = visible.some((a) => a.title === card.title) ? card.title : lead.title;
+  const headline = titleHidden(card, visible, p) ? lead.title : card.title;
   return {
     card,
     headline,

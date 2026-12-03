@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 const PAGES = [
   { path: "/", h1: "Today’s front page" },
   { path: "/about", h1: "One story per event, not ten copies of the same article" },
+  { path: "/outlets", h1: "Outlets and ratings" },
   { path: "/privacy", h1: "Privacy policy" },
   { path: "/terms", h1: "Terms of use" },
   { path: "/sign-in", h1: "Sign in or create an account" },

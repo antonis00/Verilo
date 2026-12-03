@@ -11,9 +11,12 @@ export function SiteFooter() {
           </span>
           AI summaries are labelled and link to every source they use.
         </p>
-        <nav aria-label="Footer" className="flex gap-5">
+        <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
           <Link href="/about" className="quiet-link">
             How it works
+          </Link>
+          <Link href="/outlets" className="quiet-link">
+            Outlets
           </Link>
           <Link href="/corrections" className="quiet-link">
             Corrections

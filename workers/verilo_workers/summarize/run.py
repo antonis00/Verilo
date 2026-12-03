@@ -304,6 +304,12 @@ def feedback(failed: list[checks.Check]) -> list[str]:
                 "in its cited excerpts"
                 for p in d.get("problems", [])
             ]
+        elif c.name == "speaker":
+            lines += [
+                f"point {p['point']}: {', '.join(p['words'])} are the outlet's words about the "
+                "person, not something they said: leave that part out"
+                for p in d.get("problems", [])
+            ]
         elif c.name == "names":
             lines += [
                 f'point {p["point"]}: "{p["name"]}" is not named in its cited excerpts'
@@ -489,6 +495,11 @@ def _store(conn, story_id: int, points, record, facts) -> int:
                      detail) values (%s, %s, %s, %s, %s)""",
                 (summary_id, attempt, c.name, c.passed, Jsonb(c.detail)),
             )
+    if points:
+        # A headline with a number the new summary has overtaken gives way to another.
+        from verilo_workers.cluster.stories import retitle
+
+        retitle(conn, [story_id])
     return summary_id
 
 
