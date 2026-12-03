@@ -139,6 +139,7 @@ test("the welcome wizard saves choices that shape the front page and settings", 
     // Step 3: a short list of well-known outlets, and all of them by region under a fold, where
     // Europe is open because it was chosen. (CI has no real outlets: then it's the full list.)
     const allOutlets = page.getByText(/^All \d+ outlets, by region$/);
+    await expect(page.getByRole("heading", { name: /Any outlets you prefer/ })).toBeVisible();
     if (await allOutlets.count()) await allOutlets.click();
     await page.getByRole("button", { name: `Follow Test Outlet ${slug}-a` }).click();
     await page.getByRole("button", { name: `Hide Test Outlet ${slug}-b` }).click();
