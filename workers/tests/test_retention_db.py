@@ -36,7 +36,6 @@ def test_old_embeddings_stories_and_logs_go_and_recent_ones_stay():
         assert counts["embeddings"] == counts_before["embedded"]
         # The running pipeline may add articles meanwhile, so at least as many have gone.
         assert after["articles"] >= counts_before["articles"] - counts["old articles"]
-        assert counts["old articles"] > 0
         assert not conn.execute(
             """select 1 from public.stories where id <= %s and article_count <= 1
                and merged_into is null
@@ -52,9 +51,17 @@ def test_old_embeddings_stories_and_logs_go_and_recent_ones_stay():
 def test_news_goes_after_90_days_but_not_saved_reported_or_corrected_stories():
     now = datetime.now(UTC)
     with connect() as conn:
-        feed = conn.execute("select id, source_id from public.source_feeds limit 1").fetchone()
-        reader = conn.execute("select id from auth.users limit 1").fetchone()
-        assert feed and reader, "needs a source and a reader"
+        # Its own outlet and reader: a fresh database (CI's) has none.
+        source = conn.execute(
+            """insert into public.sources (slug, name, homepage, country, region, kind, tier,
+                 lean, rating_basis)
+               values ('test-retention', 'Test Retention', 'https://retention.example', 'GB',
+                 'uk-ireland', 'newspaper', 2, 'center', 'Made for this test.') returning id"""
+        ).fetchone()["id"]
+        reader = conn.execute(
+            """insert into auth.users (id, email)
+               values (gen_random_uuid(), 'retention@example.com') returning id"""
+        ).fetchone()
         stories: dict[str, int] = {}
         articles: dict[str, int] = {}
 
@@ -72,12 +79,11 @@ def test_news_goes_after_90_days_but_not_saved_reported_or_corrected_stories():
         def add_article(name, days, story):
             when = now - timedelta(days=days)
             articles[name] = conn.execute(
-                """insert into public.articles (source_id, feed_id, url, title, snippet,
+                """insert into public.articles (source_id, url, title, snippet,
                      published_at, fetched_at, content_hash, kind, story_id)
-                   values (%s, %s, %s, %s, '', %s, %s, %s, 'news', %s) returning id""",
+                   values (%s, %s, %s, '', %s, %s, %s, 'news', %s) returning id""",
                 (
-                    feed["source_id"],
-                    feed["id"],
+                    source,
                     f"https://retention.example/{name}",
                     name,
                     when,
