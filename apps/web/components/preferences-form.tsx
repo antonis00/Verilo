@@ -1,11 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { rememberTimeZone, saveBriefing, savePreferences } from "@/app/preferences/actions";
 import { OrderedTopicPicker } from "@/components/ordered-topic-picker";
 import { TopicPicker } from "@/components/topic-picker";
 import type { Outlet, Topic } from "@/lib/news";
+import { attempt } from "@/lib/attempt";
 import { type PreferencesInput } from "@/lib/preferences";
 import { REGION_LABEL, REGIONS } from "@/lib/regions";
 import { COUNTRY_LABEL, LEAN_LABEL, TIER_LABEL } from "@/lib/sources";
@@ -16,7 +17,11 @@ type Props = {
   topics: Topic[];
   outlets: Outlet[];
   initial: PreferencesInput;
+  // The wizard keeps its answers in this browser tab under this name until they are saved.
+  draftKey?: string;
 };
+
+const SAVE_AFTER_MS = 500;
 
 const STEPS = [
   {
@@ -43,7 +48,7 @@ const STEPS = [
 
 // The wizard's last question; in Preferences the briefing has its own form.
 const BRIEFING_STEP = {
-  title: "Would you like a morning briefing?",
+  title: "Would you like a daily briefing?",
   hint: "A short email once a day: your top stories, and one or two everyone should know. Off unless you turn it on; stop any time.",
 };
 
@@ -64,21 +69,209 @@ function Check() {
   );
 }
 
-export function PreferencesForm({ mode, topics, outlets, initial }: Props) {
-  const router = useRouter();
+export function PreferencesForm(props: Props) {
+  return props.mode === "wizard" ? <Wizard {...props} /> : <Settings {...props} />;
+}
+
+function Settings({ topics, outlets, initial }: Props) {
   const [prefs, setPrefs] = useState<PreferencesInput>(initial);
-  // What's saved, to tell whether anything has changed since (settings only).
-  const [saved, setSaved] = useState<PreferencesInput>(initial);
-  const dirty = mode === "preferences" && JSON.stringify(prefs) !== JSON.stringify(saved);
   const ready = useReady();
-  const [step, setStep] = useState(0);
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [problem, setProblem] = useState<string | null>(null);
+  // What is saved, and what was before the last change (for Undo).
+  const [undo, setUndo] = useState<PreferencesInput | null>(null);
+  const saved = useRef(initial);
+  const wanted = useRef(initial);
+  const working = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const same = (a: PreferencesInput, b: PreferencesInput) =>
+    JSON.stringify(a) === JSON.stringify(b);
+
+  // Saves until what is wanted is saved: one at a time, so the last change is the one kept.
+  const save = useCallback(async () => {
+    clearTimeout(timer.current);
+    if (working.current) return;
+    working.current = true;
+    setState("saving");
+    setProblem(null);
+    while (!same(wanted.current, saved.current)) {
+      const sent = wanted.current;
+      const before = saved.current;
+      const result = await attempt(() => savePreferences(sent, before));
+      if (!result.ok) {
+        working.current = false;
+        setState("idle");
+        setProblem(result.message);
+        return;
+      }
+      setUndo(before);
+      // What another tab saved meanwhile shows here too, unless something changed here since.
+      const now = result.value ?? sent;
+      saved.current = now;
+      if (same(wanted.current, sent)) {
+        wanted.current = now;
+        if (!same(now, sent)) setPrefs(now);
+      }
+    }
+    working.current = false;
+    setState("saved");
+  }, []);
+
+  const change: React.Dispatch<React.SetStateAction<PreferencesInput>> = (next) => {
+    const value = typeof next === "function" ? next(wanted.current) : next;
+    if (same(value, wanted.current)) return;
+    wanted.current = value;
+    setPrefs(value);
+    setState("saving");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(save, SAVE_AFTER_MS);
+  };
+
+  // Leaving the page within that half second saves at once; closing the tab asks first.
+  useEffect(() => {
+    const unsaved = () => !same(wanted.current, saved.current);
+    const warn = (e: BeforeUnloadEvent) => {
+      if (unsaved()) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      if (unsaved()) void save();
+    };
+  }, [save]);
+
+  // "Saved" goes by itself after a few seconds.
+  useEffect(() => {
+    if (state !== "saved") return;
+    const t = setTimeout(() => setState("idle"), 6000);
+    return () => clearTimeout(t);
+  }, [state]);
+
+  // The bar mustn't cover the end of the page.
+  const barShown = state !== "idle" || problem !== null;
+  useEffect(() => {
+    if (!barShown) return;
+    document.body.style.paddingBottom = "5rem";
+    return () => {
+      document.body.style.paddingBottom = "";
+    };
+  }, [barShown]);
+
+  const sections = [
+    <TopicsStep key="topics" topics={topics} prefs={prefs} setPrefs={change} mode="preferences" />,
+    <PlacesStep key="places" prefs={prefs} setPrefs={change} />,
+    <OutletsStep
+      key="outlets"
+      outlets={outlets}
+      prefs={prefs}
+      setPrefs={change}
+      mode="preferences"
+    />,
+    <ShowStep key="show" prefs={prefs} setPrefs={change} />,
+  ];
+
+  return (
+    <form data-ready={ready} onSubmit={(e) => e.preventDefault()}>
+      <p className="meta pb-6">Your choices save as you make them.</p>
+      {sections.map((section, i) => (
+        <section
+          key={i}
+          id={`settings-${STEPS[i].anchor}`}
+          aria-labelledby={`pref-${i}`}
+          className="scroll-mt-8 border-t border-rule pt-6 pb-8"
+        >
+          <h2 id={`pref-${i}`} className="text-xl">
+            {STEPS[i].title}
+          </h2>
+          <p className="meta mt-1">{STEPS[i].hint}</p>
+          <div className="mt-4">{section}</div>
+        </section>
+      ))}
+      {/* At the foot of the screen while a change is saved, and for a moment after. */}
+      {barShown ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-ink bg-paper-raised">
+          <div className="page flex min-h-16 items-center justify-between gap-x-6 py-3">
+            <p
+              role={problem ? "alert" : "status"}
+              className={problem ? "border-l-2 border-accent pl-4 text-sm" : "text-sm"}
+            >
+              {problem
+                ? `${problem} Your last change isn’t saved yet.`
+                : state === "saving"
+                  ? "Saving…"
+                  : "Saved. Your front page uses these choices now."}
+            </p>
+            {problem ? (
+              <button type="button" className="button" onClick={() => void save()}>
+                Try again
+              </button>
+            ) : state === "saved" && undo ? (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => {
+                  change(undo);
+                  void save();
+                }}
+              >
+                Undo
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+function Wizard({ topics, outlets, initial, draftKey }: Props) {
+  const router = useRouter();
+  const search = useSearchParams();
+  const ready = useReady();
+  const [prefs, setPrefs] = useState<PreferencesInput>(initial);
   const [briefing, setBriefing] = useState({ enabled: false, sendHour: 7 });
-  const [message, setMessage] = useState<{ kind: "error" | "saved"; text: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const firstRender = useRef(true);
+  const steps = [...STEPS, BRIEFING_STEP];
+  // The step is in the address, so the browser's Back goes one step back and a reload stays put.
+  const asked = Number(search.get("step") ?? 1);
+  const step = Number.isInteger(asked) && asked >= 1 && asked <= steps.length ? asked - 1 : 0;
+  const goTo = (n: number) =>
+    window.history.pushState(null, "", n ? `/welcome?step=${n + 1}` : "/welcome");
+
+  // Answers given before a reload, or before leaving and coming back, in this tab.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    try {
+      const kept = draftKey ? window.sessionStorage.getItem(draftKey) : null;
+      if (!kept) return;
+      const draft = JSON.parse(kept) as { prefs: PreferencesInput; briefing: typeof briefing };
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- only the browser has the draft
+      setPrefs({ ...initial, ...draft.prefs });
+      setBriefing(draft.briefing);
+    } catch {
+      // No storage, or an unreadable draft: start from what is saved.
+    }
+  }, [draftKey, initial]);
+  const firstDraft = useRef(true);
+  useEffect(() => {
+    if (firstDraft.current) {
+      firstDraft.current = false;
+      return;
+    }
+    try {
+      if (draftKey) window.sessionStorage.setItem(draftKey, JSON.stringify({ prefs, briefing }));
+    } catch {
+      // Private windows may refuse: the answers still live on the page.
+    }
+  }, [draftKey, prefs, briefing]);
 
   // Move focus to the new step's question, so keyboard and screen-reader users start there.
+  const firstRender = useRef(true);
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
@@ -87,149 +280,41 @@ export function PreferencesForm({ mode, topics, outlets, initial }: Props) {
     headingRef.current?.focus();
   }, [step]);
 
-  const save = (then?: () => Promise<void> | void) =>
+  const finish = () =>
     startTransition(async () => {
       setMessage(null);
-      const sent = prefs;
-      const result = await savePreferences(sent);
+      const result = await attempt(() => savePreferences(prefs));
       if (!result.ok) {
-        setMessage({ kind: "error", text: result.message });
+        setMessage(result.message);
         return;
       }
-      setSaved(sent);
-      if (then) await then();
-      else setMessage({ kind: "saved", text: "Saved. Your front page uses these choices now." });
-    });
-
-  // The save bar mustn't cover the end of the page.
-  const barShown = dirty || message !== null;
-  useEffect(() => {
-    if (mode !== "preferences" || !barShown) return;
-    document.body.style.paddingBottom = "5rem";
-    return () => {
-      document.body.style.paddingBottom = "";
-    };
-  }, [barShown, mode]);
-
-  // "Saved" goes by itself after a few seconds.
-  useEffect(() => {
-    if (mode !== "preferences" || message?.kind !== "saved") return;
-    const timer = setTimeout(() => setMessage(null), 5000);
-    return () => clearTimeout(timer);
-  }, [message, mode]);
-
-  // Leaving with unsaved changes asks first.
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
-  const finish = () =>
-    save(async () => {
       // The briefing's hour is in the reader's own time zone; the first comes the next morning.
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (briefing.enabled) {
-        await saveBriefing({ ...briefing, length: "short", timeZone });
+        const sent = await attempt(() => saveBriefing({ ...briefing, length: "short", timeZone }));
+        if (!sent.ok) {
+          setMessage(sent.message);
+          return;
+        }
       } else {
-        await rememberTimeZone(timeZone);
+        await attempt(() => rememberTimeZone(timeZone));
+      }
+      try {
+        if (draftKey) window.sessionStorage.removeItem(draftKey);
+      } catch {
+        // Nothing kept, nothing to remove.
       }
       router.push("/");
       router.refresh();
     });
 
   const sections = [
-    <TopicsStep key="topics" topics={topics} prefs={prefs} setPrefs={setPrefs} mode={mode} />,
+    <TopicsStep key="topics" topics={topics} prefs={prefs} setPrefs={setPrefs} mode="wizard" />,
     <PlacesStep key="places" prefs={prefs} setPrefs={setPrefs} />,
-    <OutletsStep key="outlets" outlets={outlets} prefs={prefs} setPrefs={setPrefs} mode={mode} />,
+    <OutletsStep key="outlets" outlets={outlets} prefs={prefs} setPrefs={setPrefs} mode="wizard" />,
     <ShowStep key="show" prefs={prefs} setPrefs={setPrefs} />,
+    <BriefingStep key="briefing" value={briefing} onChange={setBriefing} />,
   ];
-  const steps = mode === "wizard" ? [...STEPS, BRIEFING_STEP] : STEPS;
-  if (mode === "wizard") {
-    sections.push(<BriefingStep key="briefing" value={briefing} onChange={setBriefing} />);
-  }
-
-  const status = message ? (
-    <p
-      role={message.kind === "error" ? "alert" : "status"}
-      className={
-        message.kind === "error"
-          ? "mt-4 border-l-2 border-accent pl-4 text-sm"
-          : "mt-4 text-sm text-ink-muted"
-      }
-    >
-      {message.text}
-    </p>
-  ) : null;
-
-  if (mode === "preferences") {
-    return (
-      <form
-        data-ready={ready}
-        onSubmit={(e) => {
-          e.preventDefault();
-          save();
-        }}
-      >
-        {sections.map((section, i) => (
-          <section
-            key={i}
-            id={`settings-${STEPS[i].anchor}`}
-            aria-labelledby={`pref-${i}`}
-            className="scroll-mt-8 border-t border-rule pt-6 pb-8"
-          >
-            <h2 id={`pref-${i}`} className="text-xl">
-              {steps[i].title}
-            </h2>
-            <p className="meta mt-1">{steps[i].hint}</p>
-            <div className="mt-4">{section}</div>
-          </section>
-        ))}
-        {/* One save for the choices above, at the foot of the screen while anything is unsaved. */}
-        {dirty || message ? (
-          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-ink bg-paper-raised">
-            <div
-              className={`page flex min-h-16 items-center justify-between gap-x-6 gap-y-2 py-3 ${dirty ? "flex-wrap" : ""}`}
-            >
-              {dirty ? (
-                <p className="text-sm font-semibold">You have unsaved changes.</p>
-              ) : (
-                <div className="min-w-0 flex-1 [&>p]:mt-0">{status}</div>
-              )}
-              {dirty ? (
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    disabled={pending}
-                    onClick={() => {
-                      setPrefs(saved);
-                      setMessage(null);
-                    }}
-                  >
-                    Undo
-                  </button>
-                  <button type="submit" className="button" disabled={pending}>
-                    {pending ? "Saving…" : "Save changes"}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="quiet-link text-sm text-ink-muted hover:text-ink"
-                  onClick={() => setMessage(null)}
-                >
-                  Close
-                </button>
-              )}
-            </div>
-            {dirty && message?.kind === "error" ? <div className="page pb-3">{status}</div> : null}
-          </div>
-        ) : null}
-      </form>
-    );
-  }
 
   const last = step === steps.length - 1;
   return (
@@ -269,7 +354,7 @@ export function PreferencesForm({ mode, topics, outlets, initial }: Props) {
           <button
             type="button"
             className="button button-secondary"
-            onClick={() => setStep(step - 1)}
+            onClick={() => goTo(step - 1)}
             disabled={pending}
           >
             Back
@@ -278,13 +363,17 @@ export function PreferencesForm({ mode, topics, outlets, initial }: Props) {
         <button
           type="button"
           className="button"
-          onClick={() => (last ? finish() : setStep(step + 1))}
+          onClick={() => (last ? finish() : goTo(step + 1))}
           disabled={pending}
         >
           {last ? (pending ? "Saving…" : "Show my front page") : "Next"}
         </button>
       </div>
-      {status}
+      {message ? (
+        <p role="alert" className="mt-4 border-l-2 border-accent pl-4 text-sm">
+          {message}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -681,28 +770,32 @@ function BriefingStep({
         />
         <span>
           <span className="font-semibold">Yes, email me a daily briefing</span>
-          <span className="meta block">The first one comes tomorrow morning.</span>
+          <span className="meta block">The first one comes tomorrow.</span>
         </span>
       </label>
-      <div className={value.enabled ? "" : "opacity-60"}>
-        <label htmlFor="wizard-briefing-hour" className="font-semibold">
-          Time
-        </label>
-        <select
-          id="wizard-briefing-hour"
-          className="field mt-1 block w-full max-w-48"
-          disabled={!value.enabled}
-          value={value.sendHour}
-          onChange={(e) => onChange({ ...value, sendHour: Number(e.target.value) })}
-        >
-          {HOURS.map((h) => (
-            <option key={h} value={h}>
-              {hourLabel(h)}
-            </option>
-          ))}
-        </select>
-        <p className="meta mt-1">In your own time zone.</p>
-      </div>
+      {value.enabled ? (
+        <div>
+          <label htmlFor="wizard-briefing-hour" className="font-semibold">
+            Time
+          </label>
+          <select
+            id="wizard-briefing-hour"
+            className="field mt-1 block w-full max-w-48"
+            value={value.sendHour}
+            onChange={(e) => onChange({ ...value, sendHour: Number(e.target.value) })}
+          >
+            {HOURS.map((h) => (
+              <option key={h} value={h}>
+                {hourLabel(h)}
+              </option>
+            ))}
+          </select>
+          <p className="meta mt-1">
+            In your own time zone (
+            {Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, " ")}).
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

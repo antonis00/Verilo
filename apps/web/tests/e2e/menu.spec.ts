@@ -49,19 +49,16 @@ test("the topics a reader follows, dragged into order, lead the sections bar", a
     await expect(mine.getByRole("button")).toHaveText([names[2], names[1], names[0]]);
     await expect(mine.getByRole("button", { name: names[1] })).toBeFocused();
 
-    // One save, at the foot of the screen while anything is unsaved; Undo puts it back.
-    await expect(page.getByText("You have unsaved changes.")).toBeVisible();
+    // Choices save as they are made; Undo takes the last change back.
+    const savedLine = page.getByRole("status").filter({ hasText: "Saved." });
+    await expect(savedLine).toBeVisible();
     await mine.getByRole("button", { name: names[0] }).click();
     await expect(mine.getByRole("button")).toHaveCount(2);
+    await expect(savedLine).toHaveCount(0);
+    await expect(savedLine).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(mine.getByRole("button")).toHaveCount(0);
-    await expect(page.getByText("You have unsaved changes.")).toHaveCount(0);
-    for (const name of [names[2], names[1], names[0]]) {
-      await toAdd.getByRole("button", { name }).click();
-    }
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-    await expect(page.getByText("You have unsaved changes.")).toHaveCount(0);
+    await expect(mine.getByRole("button")).toHaveText([names[2], names[1], names[0]]);
+    await expect(savedLine).toBeVisible();
 
     // The bar under the masthead starts with them, in that order.
     await page.goto("/");
@@ -77,6 +74,8 @@ test("the topics a reader follows, dragged into order, lead the sections bar", a
     await mine.getByRole("button", { name: names[1] }).click();
     await expect(mine.getByRole("button")).toHaveText([names[2], names[0]]);
     await expect(toAdd.getByRole("button", { name: names[1] })).toBeVisible();
+    // The keyboard's place moves to the topic next to the one removed.
+    await expect(mine.getByRole("button", { name: names[0] })).toBeFocused();
   } finally {
     for (const s of slugs) await removeTopic(s);
   }

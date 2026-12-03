@@ -207,7 +207,6 @@ test("the welcome wizard saves choices that shape the front page and settings", 
     const label = (await regions.count()) > 1 ? "Expand all" : "Collapse all";
     await expect(page.getByRole("button", { name: label })).toBeVisible();
     await page.getByRole("switch", { name: /Opinion pieces/ }).check();
-    await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("switch", { name: /Opinion pieces/ })).toBeChecked();

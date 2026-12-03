@@ -55,13 +55,14 @@ def claim(conn, user, day="2030-03-05"):
     return conn.execute("select public.claim_briefing(%s, %s)", (user, day)).fetchone()[0]
 
 
-def test_only_opted_in_onboarded_readers_are_due_in_their_morning(conn):
+def test_only_opted_in_readers_are_due_in_their_morning_set_up_or_not(conn):
     yes = reader(conn)
     no_row = reader(conn, settings=False)
     off = reader(conn, enabled=False)
     not_set_up = reader(conn, onboarded=False)
     users = [yes, no_row, off, not_set_up]
-    assert due(conn, users) == {yes: datetime(2030, 3, 5).date()}
+    day = datetime(2030, 3, 5).date()
+    assert due(conn, users) == {yes: day, not_set_up: day}
     assert due(conn, users, MORNING - timedelta(minutes=31)) == {}  # 06:59 in Doha
     assert yes in due(conn, users, MORNING + timedelta(hours=2, minutes=29))  # 09:59
     assert due(conn, users, MORNING + timedelta(hours=2, minutes=30)) == {}  # 10:00: skipped

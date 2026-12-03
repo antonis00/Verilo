@@ -76,6 +76,37 @@ export function checkPreferences(
   };
 }
 
+// Applies one page's changes to what is saved now, so two open tabs (or a phone and a laptop) keep
+// each other's choices: what this page added is added, what it removed is removed, and the rest
+// stays as it is now. `base` is what this page started from.
+export function mergePreferences(
+  base: PreferencesInput,
+  next: PreferencesInput,
+  now: PreferencesInput,
+): PreferencesInput {
+  const list = <T>(b: T[], n: T[], c: T[]): T[] => {
+    const removed = new Set(b.filter((x) => !n.includes(x)));
+    // This page's order, then anything another page added since.
+    const kept = n.filter((x) => c.includes(x) || !b.includes(x));
+    return [...kept, ...c.filter((x) => !kept.includes(x) && !removed.has(x))];
+  };
+  const followTopics = list(base.followTopics, next.followTopics, now.followTopics);
+  const followSources = list(base.followSources, next.followSources, now.followSources);
+  return {
+    followTopics,
+    muteTopics: list(base.muteTopics, next.muteTopics, now.muteTopics).filter(
+      (t) => !followTopics.includes(t),
+    ),
+    followSources,
+    hideSources: list(base.hideSources, next.hideSources, now.hideSources).filter(
+      (s) => !followSources.includes(s),
+    ),
+    regions: list(base.regions, next.regions, now.regions),
+    showOpinion: next.showOpinion !== base.showOpinion ? next.showOpinion : now.showOpinion,
+    showTier3: next.showTier3 !== base.showTier3 ? next.showTier3 : now.showTier3,
+  };
+}
+
 export function toRanking(input: PreferencesInput): Preferences {
   return { ...input };
 }

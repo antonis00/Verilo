@@ -8,6 +8,7 @@ import {
   removeOwnSource,
   type OwnResult,
 } from "@/app/preferences/own-sources-actions";
+import { attempt } from "@/lib/attempt";
 import {
   MAX_OWN_SOURCES,
   originLabel,
@@ -29,7 +30,7 @@ export function OwnSourcesForm({ accepted, sources }: { accepted: boolean; sourc
   const run = (action: () => Promise<OwnResult>, after?: () => void) =>
     startTransition(async () => {
       setMessage(null);
-      const result = await action();
+      const result = await attempt(action);
       if (result.ok) after?.();
       if (!result.ok || result.message) setMessage({ ok: result.ok, text: result.message ?? "" });
     });

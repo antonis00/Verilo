@@ -72,11 +72,28 @@ export function OrderedTopicPicker<T extends SearchableTopic>({
     return at;
   };
 
+  // The pressed button goes away, so the keyboard's place moves to the one next to it.
+  const search = useRef<HTMLInputElement>(null);
+  const toAddChips = useRef(new Map<number, HTMLButtonElement>());
+  const focusAfter = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    focusAfter.current?.();
+    focusAfter.current = null;
+  });
+
   const remove = (t: T) => {
+    const at = mine.findIndex((m) => m.id === t.id);
+    const next = mine[at + 1] ?? mine[at - 1];
+    focusAfter.current = () =>
+      ((next && chips.current.get(next.id)) ?? search.current)?.focus({ preventScroll: true });
     onChange(chosen.filter((x) => x !== t.id));
     setSaid(`${t.name} removed.`);
   };
   const add = (t: T) => {
+    const at = toAdd.findIndex((x) => x.id === t.id);
+    const next = toAdd[at + 1] ?? toAdd[at - 1];
+    focusAfter.current = () =>
+      ((next && toAddChips.current.get(next.id)) ?? search.current)?.focus({ preventScroll: true });
     onChange([...chosen, t.id]);
     setSaid(`${t.name} added, number ${chosen.length + 1}.`);
   };
@@ -202,6 +219,7 @@ export function OrderedTopicPicker<T extends SearchableTopic>({
             />
           </svg>
           <input
+            ref={search}
             id={inputId}
             type="search"
             value={query}
@@ -233,6 +251,10 @@ export function OrderedTopicPicker<T extends SearchableTopic>({
           {toAdd.map((t) => (
             <button
               key={t.id}
+              ref={(el) => {
+                if (el) toAddChips.current.set(t.id, el);
+                else toAddChips.current.delete(t.id);
+              }}
               type="button"
               className="chip"
               aria-pressed="false"

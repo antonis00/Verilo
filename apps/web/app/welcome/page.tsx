@@ -38,6 +38,12 @@ async function Wizard() {
     outlets(),
   ]);
   return (
-    <PreferencesForm mode="wizard" topics={topicList} outlets={outletList} initial={saved.input} />
+    <PreferencesForm
+      mode="wizard"
+      topics={topicList}
+      outlets={outletList}
+      initial={saved.input}
+      draftKey={`verilo-welcome-${reader.id}`}
+    />
   );
 }

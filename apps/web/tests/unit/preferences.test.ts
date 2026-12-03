@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPreferences, EMPTY_INPUT } from "@/lib/preferences";
+import { checkPreferences, EMPTY_INPUT, mergePreferences } from "@/lib/preferences";
 
 const known = { topics: new Set([1, 2, 3]), sources: new Set([10, 11, 12]) };
 const input = (over: Record<string, unknown> = {}) => ({ ...EMPTY_INPUT, ...over });
@@ -67,5 +67,26 @@ describe("checkPreferences", () => {
 
   it("refuses nothing at all", () => {
     expect(checkPreferences(null, known).ok).toBe(false);
+  });
+});
+
+describe("mergePreferences", () => {
+  const start = { ...EMPTY_INPUT, followTopics: [1, 2], regions: ["europe"] };
+
+  it("keeps what another tab saved, and applies only this page's changes", () => {
+    const here = { ...start, followTopics: [2, 1, 5], regions: [] };
+    const there = { ...start, followTopics: [1, 2, 9], showOpinion: false };
+    expect(mergePreferences(start, here, there)).toEqual({
+      ...start,
+      followTopics: [2, 1, 5, 9],
+      regions: [],
+      showOpinion: false,
+    });
+  });
+
+  it("doesn't bring back what another tab removed", () => {
+    const there = { ...start, followTopics: [2] };
+    const here = { ...start, showTier3: false };
+    expect(mergePreferences(start, here, there).followTopics).toEqual([2]);
   });
 });

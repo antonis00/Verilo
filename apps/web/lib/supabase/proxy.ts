@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { supabasePublishableKey, supabaseUrl } from "@/lib/env";
 
 // Pages that need a signed-in reader. This is only the quick check that saves a round trip;
@@ -39,7 +40,16 @@ export async function updateSession(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
 
   const path = request.nextUrl.pathname;
-  if (!data?.claims && under(path, PROTECTED)) {
+  // Only page loads: a save sent after the session ended gets the action's own "You're signed out".
+  const pageLoad = request.method === "GET" || request.method === "HEAD";
+  if (data?.claims && pageLoad && path === "/sign-in") {
+    const url = request.nextUrl.clone();
+    const [to, query = ""] = safeNext(request.nextUrl.searchParams.get("next")).split("?");
+    url.pathname = to;
+    url.search = query;
+    return withCookies(NextResponse.redirect(url), response);
+  }
+  if (!data?.claims && pageLoad && under(path, PROTECTED)) {
     const url = request.nextUrl.clone();
     url.pathname = "/sign-in";
     url.search = "";

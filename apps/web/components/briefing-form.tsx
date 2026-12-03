@@ -2,6 +2,7 @@
 
 import { useRef, useState, useSyncExternalStore } from "react";
 import { saveBriefing } from "@/app/preferences/actions";
+import { attempt } from "@/lib/attempt";
 import type { BriefingSettings } from "@/lib/briefing";
 import { useReady } from "@/lib/use-ready";
 
@@ -44,7 +45,7 @@ export function BriefingForm({ initial }: { initial: BriefingSettings }) {
     setPending(true);
     const id = ++latest.current;
     queue.current = queue.current.then(async () => {
-      const result = await saveBriefing(next);
+      const result = await attempt(() => saveBriefing(next));
       if (id !== latest.current) return;
       setPending(false);
       setMessage(

@@ -5,25 +5,33 @@ import { getReader } from "@/lib/auth";
 import { outlets, topics } from "@/lib/news";
 import { isTimeZone } from "@/lib/briefing";
 import { MENU_MAX } from "@/lib/menu";
-import { checkPreferences } from "@/lib/preferences";
+import { checkPreferences, mergePreferences, type PreferencesInput } from "@/lib/preferences";
+import { loadPreferences } from "@/lib/reader-preferences";
 import { createClient } from "@/lib/supabase/server";
 
-export type SaveResult = { ok: true } | { ok: false; message: string };
+export type SaveResult = { ok: true; value?: PreferencesInput } | { ok: false; message: string };
 
-// Saves the whole set of a reader's choices (from the wizard, a skip, or settings) in one step.
+// Saves a reader's choices (from the wizard, a skip, or settings) in one step. With `base`, the
+// choices the page started from, only what changed since is applied to what is saved now.
 // The action checks the session itself rather than trusting the page that called it.
-export async function savePreferences(raw: unknown): Promise<SaveResult> {
+export async function savePreferences(raw: unknown, base?: unknown): Promise<SaveResult> {
   const reader = await getReader();
   if (!reader) return { ok: false, message: "You're signed out. Sign in again to save." };
 
   const [topicList, outletList] = await Promise.all([topics(), outlets()]);
-  const checked = checkPreferences(raw, {
+  const known = {
     topics: new Set(topicList.map((t) => t.id)),
     sources: new Set(outletList.map((o) => o.id)),
-  });
+  };
+  const checked = checkPreferences(raw, known);
   if (!checked.ok) return checked;
-
-  const v = checked.value;
+  let v = checked.value;
+  if (base !== undefined) {
+    const from = checkPreferences(base, known);
+    if (!from.ok) return from;
+    const now = checkPreferences((await loadPreferences(reader.id)).input, known);
+    if (now.ok) v = mergePreferences(from.value, v, now.value);
+  }
   const supabase = await createClient();
   const { error } = await supabase.rpc("save_reader_preferences", {
     p_regions: v.regions,
@@ -47,7 +55,7 @@ export async function savePreferences(raw: unknown): Promise<SaveResult> {
     return { ok: false, message: "We couldn't save your choices just now. Try again in a moment." };
   }
   revalidatePath("/", "layout");
-  return { ok: true };
+  return { ok: true, value: v };
 }
 
 // The daily briefing's settings, from the settings page. The time zone comes from the browser.

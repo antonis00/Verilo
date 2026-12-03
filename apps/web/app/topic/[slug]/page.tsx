@@ -10,7 +10,11 @@ import { toRanking } from "@/lib/preferences";
 import { loadPreferences } from "@/lib/reader-preferences";
 import { requestTime } from "@/lib/request-time";
 
-export const metadata: Metadata = { title: "Section" };
+export async function generateMetadata({ params }: PageProps<"/topic/[slug]">): Promise<Metadata> {
+  const { slug } = await params;
+  const topic = (await topics()).find((t) => t.slug === slug);
+  return { title: topic?.name ?? "Section not found" };
+}
 
 // One topic's stories, from the section menu. Signed-in readers' outlet and display choices
 // apply here too.

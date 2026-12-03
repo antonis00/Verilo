@@ -27,7 +27,7 @@ import {
 export async function generateMetadata({ params }: PageProps<"/story/[id]">): Promise<Metadata> {
   const id = Number((await params).id);
   const card = Number.isInteger(id) && id > 0 ? await storyCard(id) : null;
-  if (!card) return { title: "Story" };
+  if (!card) return { title: "Story not found" };
   const description =
     card.summary?.bullets[0]?.text ??
     `${card.outlet_count} outlets report this story. See how each one covered it.`;

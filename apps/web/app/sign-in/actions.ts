@@ -23,13 +23,15 @@ export async function requestSignInLink(
   const raw = String(formData.get("email") ?? "");
   const checked = validateEmail(raw);
   if (!checked.ok) return { status: "error", message: checked.message, email: raw };
-  const tooMany = {
+  const tooMany = (wait: string) => ({
     status: "error" as const,
-    message: "Too many sign-in emails in a short time. Wait a few minutes and try again.",
+    message: `Too many sign-in emails in a short time. Wait ${wait} and try again.`,
     email: checked.email,
-  };
-  if (!allow(`sign-in:visitor:${await clientIp()}`, PER_VISITOR, 3_600_000)) return tooMany;
-  if (!allow(`sign-in:email:${checked.email}`, PER_EMAIL, 15 * 60_000)) return tooMany;
+  });
+  if (!allow(`sign-in:visitor:${await clientIp()}`, PER_VISITOR, 3_600_000))
+    return tooMany("up to an hour");
+  if (!allow(`sign-in:email:${checked.email}`, PER_EMAIL, 15 * 60_000))
+    return tooMany("15 minutes");
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({

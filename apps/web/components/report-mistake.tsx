@@ -1,11 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+import { attempt } from "@/lib/attempt";
 import { reportMistake, type ReportState } from "@/app/story/[id]/actions";
 
 // "Report a mistake": a closed fold under the story, so it's always there but never in the way.
 export function ReportMistake({ storyId }: { storyId: number }) {
-  const [state, action, pending] = useActionState<ReportState, FormData>(reportMistake, null);
+  const [state, action, pending] = useActionState<ReportState, FormData>(
+    (previous, form) => attempt(() => reportMistake(previous, form)),
+    null,
+  );
+  const [note, setNote] = useState("");
   if (state?.ok) {
     return (
       <p role="status" className="meta">
@@ -15,7 +20,9 @@ export function ReportMistake({ storyId }: { storyId: number }) {
   }
   return (
     <details className="text-sm">
-      <summary className="cursor-pointer text-ink-muted hover:text-ink">Report a mistake</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center text-ink-muted hover:text-ink">
+        Report a mistake
+      </summary>
       <form action={action} className="mt-3 max-w-prose">
         <input type="hidden" name="story" value={storyId} />
         {/* Left empty by people; filled in by simple bots. */}
@@ -31,6 +38,8 @@ export function ReportMistake({ storyId }: { storyId: number }) {
           id="report-note"
           name="note"
           required
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
           minLength={3}
           maxLength={1000}
           rows={4}
