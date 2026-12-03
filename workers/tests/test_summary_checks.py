@@ -263,7 +263,12 @@ GOOD = {
     ]
 }
 BAD = {"points": [{"text": "The quake killed 32 people.", "sources": ["A1"]}, GOOD["points"][1]]}
-YES = {"points": [{"point": 1, "verdict": "supported"}, {"point": 2, "verdict": "supported"}]}
+YES = {
+    "points": [
+        {"point": 1, "verdict": "supported", "words": {"A1": "31 died in Peru"}, "differs": ""},
+        {"point": 2, "verdict": "supported", "words": {"A2": "A hospital fell."}, "differs": ""},
+    ]
+}
 
 
 def model(writer, checker):
@@ -297,10 +302,36 @@ def test_a_rewrite_sees_its_draft_and_the_calls_are_counted():
 def test_the_checker_is_asked_again_for_verdicts_it_left_out():
     from verilo_workers.summarize.run import summarise
 
-    partial = {"points": [{"point": 1, "verdict": "supported"}]}
+    partial = {"points": YES["points"][:1]}
     fake = model([GOOD], [partial, YES])
     assert summarise(STORY, fake)[0]
     assert [r for r, _ in fake.seen] == ["writer", "checker", "checker"]
+
+
+def test_the_checker_must_show_the_words_and_point_out_no_difference():
+    from copy import deepcopy
+
+    from verilo_workers.summarize.run import _without_repeats
+
+    texts = {"A1": "BBC: Quake kills 31. 31 died in Peru.", "A2": "Sky: A hospital fell."}
+    points = GOOD["points"]
+    assert _model_check(YES, points, texts).passed
+    for change in (
+        {"words": {"A1": "32 died in Peru"}},  # not in the excerpt
+        {"words": {"A2": "A hospital fell"}},  # not an excerpt the point cites
+        {"words": {}},
+    ):
+        data = deepcopy(YES)
+        data["points"][0].update(change)
+        check = _model_check(data, points, texts)
+        assert check.detail["problems"][0]["verdict"] == "missing"
+    data = deepcopy(YES)
+    data["points"][0]["differs"] = "given to the mayor"
+    assert _model_check(data, points, texts).detail["problems"][0]["verdict"] == "not_supported"
+    # A repeated point is left out, never below two points.
+    check = _model_check({**YES, "repeats": [2, 9, "x"]}, points, texts)
+    assert len(_without_repeats(points, check)) == 2
+    assert _without_repeats([*points, {"text": "Again."}], check) == [points[0], {"text": "Again."}]
 
 
 def test_a_rate_limited_checker_keeps_the_draft_for_next_time():

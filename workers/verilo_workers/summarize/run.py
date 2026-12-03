@@ -184,7 +184,28 @@ def _elsewhere(problem: dict) -> str:
     return f" (it is in {', '.join(ids)}: cite that too, but only if it states this point)"
 
 
-def _model_check(data: dict | None, points: list[dict]) -> checks.Check:
+NO_DIFFERENCE = {"", "none", "None", "no", "No", "n/a", "N/A", "nothing"}
+
+
+def _shown(v: dict, point: dict, texts: dict[str, str]) -> bool:
+    """The checker's proof is real: the words it copied are in the point's cited excerpts."""
+    words = v.get("words")
+    found = 0
+    for source, quoted in (words if isinstance(words, dict) else {}).items():
+        if source not in point.get("sources", []) or not isinstance(quoted, str):
+            continue
+        text = checks.plain_words(texts.get(source, ""))
+        pieces = [checks.plain_words(x) for x in re.split(r"\.\.\.|…|\|", quoted)]
+        pieces = [x for x in pieces if x]
+        if not pieces or not all(x in text for x in pieces):
+            return False
+        found += 1
+    return found > 0
+
+
+def _model_check(
+    data: dict | None, points: list[dict], texts: dict[str, str] | None = None
+) -> checks.Check:
     """The checker model's verdicts as one check: every point supported, nothing loaded. A loaded
     word counts only if the summary really uses it (checkers also list the excerpts' words)."""
     n_points = len(points)
@@ -204,7 +225,13 @@ def _model_check(data: dict | None, points: list[dict]) -> checks.Check:
         if not isinstance(verdict, str) or verdict not in VERDICTS:
             problems.append({"point": i, "verdict": "missing"})
         elif verdict != "supported":
-            problems.append({"point": i, "verdict": verdict, "reason": v.get("reason", "")})
+            reason = v.get("reason") or v.get("differs") or ""
+            problems.append({"point": i, "verdict": verdict, "reason": reason})
+        elif isinstance(v.get("differs"), str) and v["differs"].strip(" .\"'") not in NO_DIFFERENCE:
+            # It named a difference and passed the point all the same.
+            problems.append({"point": i, "verdict": "not_supported", "reason": v["differs"]})
+        elif texts is not None and not _shown(v, points[i - 1], texts):
+            problems.append({"point": i, "verdict": "missing", "reason": "its proof isn't there"})
     loaded = [
         w
         for w in _list(data.get("loaded_words"))
@@ -216,6 +243,7 @@ def _model_check(data: dict | None, points: list[dict]) -> checks.Check:
         "loaded_words": loaded,
         "unattributed": unattributed,
         "verdicts": verdicts,
+        "repeats": [n for n in _list(data.get("repeats")) if isinstance(n, int)],
     }
     return checks.Check("model", not (problems or loaded or unattributed), detail)
 
@@ -283,6 +311,14 @@ def _ask(complete_fn: Complete, facts: dict, role: str, system: str, message: st
     used["input"] += getattr(reply, "input_tokens", 0) or 0
     used["output"] += getattr(reply, "output_tokens", 0) or 0
     return reply
+
+
+def _without_repeats(points: list[dict], check: checks.Check) -> list[dict]:
+    """Only for a summary that passed: points the checker says repeat another, left out while at
+    least MIN_BULLETS stay. Nothing is written anew, and nothing said is lost."""
+    again = [n for n in check.detail.get("repeats", []) if 1 <= n <= len(points)]
+    keep = [p for i, p in enumerate(points, 1) if i not in again]
+    return keep if len(keep) >= checks.MIN_BULLETS else points
 
 
 def _missing(check: checks.Check) -> bool:
@@ -355,12 +391,15 @@ def summarise(
                         {"problems": ["the checker must be a different model from the writer"]},
                     )
                     break
-                check = _model_check(verdict.data, points)
+                check = _model_check(verdict.data, points, texts)
                 if not _missing(check):
                     break
             else:
-                raise Trouble("checker: verdicts missing twice")
+                raise Trouble("checker: verdicts or proof missing twice")
             results.append(check)
+            if check.passed:
+                points = _without_repeats(points, check)
+                facts["draft"] = _with_articles(points, by_id)
         results.append(checks.Check("draft", True, {"points": facts["draft"]}))
         record += [(attempt, c) for c in results]
         failed = [c for c in results if not c.passed]

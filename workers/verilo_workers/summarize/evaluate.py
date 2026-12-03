@@ -97,7 +97,7 @@ def evaluate(cases: list[dict], complete_fn=complete, wait: bool = True) -> Resu
                     "checker", prompts.CHECKER_SYSTEM, checker_message(excerpts, points),
                     max_tokens=1500,
                 )  # fmt: skip
-                by_model = model_flags(_model_check(reply.data, points), points)
+                by_model = model_flags(_model_check(reply.data, points, excerpts), points)
                 break
             except RateLimited as exc:
                 if not wait:

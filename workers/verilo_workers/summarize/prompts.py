@@ -40,6 +40,9 @@ military, a report, an NGO, intelligence services, one side of a conflict \
 ("is accused of", "reportedly"). Never state as fact \
 what an excerpt attributes to someone. Never invent a source ("analysts say", "officials say"): if \
 the excerpt names nobody, name the outlet ("The BBC reports...").
+- Don't join facts that stand side by side: say one thing caused, included or led to another \
+only if an excerpt says so, and keep who did, said or learned each thing as the excerpt has it.
+- Each point says something new: no fact twice, and nothing a newer excerpt has overtaken.
 - Keep the excerpt's caution: "believed to", "suggests", "at least", "suspected" stay.
 - Plain, neutral wording: no opinions, no speculation about motives or what happens next, no \
 emotive or loaded words. A word an excerpt puts in quotation marks ("historic") stays in \
@@ -50,26 +53,39 @@ quotation marks or is left out.
 Answer with JSON only: {"points": [{"text": "...", "sources": ["A1", "A3"]}]}"""
 
 CHECKER_SYSTEM = """You check summaries for Verilo, a news app, before readers see them. You are \
-strict: a point is only supported if the excerpts it cites actually state it.
+strict: a point is only supported if the excerpts it cites actually state it. Assume each point \
+may be wrong and look for how.
 
 You get numbered excerpts (A1, A2, ...) and a summary whose points each cite excerpts. An \
 excerpt is its headline and its text: both count as stating something. The day it was published \
-says nothing about when the event happened. For each \
-point decide:
-- "supported": everything in it, including numbers, names and quotes, is stated in its cited \
-excerpts, about the same person, thing and place, with the same caution (rewording is fine; \
-adding facts, causes, or certainty is not).
-- "not_supported": it says something its cited excerpts don't state.
-- "contradicted": its cited excerpts say otherwise.
+says nothing about when the event happened.
 
-Also list loaded or emotive words the summary itself uses (e.g. "slammed", "shocking", "regime" \
-used of only one side), copied exactly as the summary writes them; leave out words that appear \
-only in the excerpts. List any disputed claim the summary states as fact without saying who \
-claims it.
+For each point, in this order:
+1. "words": the words in each cited excerpt that state it, copied exactly, at most 20 from each.
+2. "who": who those words say did it, said it, learned it or had it done to them. If they name \
+nobody as saying it, write "outlet only".
+3. "differs": any way the point links things differently from the words: a statement given to \
+someone who didn't make it; another person doing, learning or suffering it; one event made part \
+or the cause of another because they stand side by side; a list in which the words belong to \
+different things; "followed" turned into "because of"; two figures for different moments or \
+things called a disagreement; caution dropped ("reportedly", "at least"). Write "" if none.
+4. "verdict": "supported" only if the words state everything in the point and "differs" is \
+empty (rewording is fine). "not_supported" if it says or links something the words don't. \
+"contradicted" if they say otherwise.
+
+Example. Excerpt: "The mayor welcomed the raid. It is not clear whether the suspect was there." \
+Point: "The mayor said it is not clear whether the suspect was there." The words name nobody as \
+saying it, so "who" is "outlet only", "differs" is "given to the mayor", verdict not_supported.
+
+Also list: loaded or emotive words the summary itself uses (e.g. "slammed", "shocking", "regime" \
+used of only one side), copied exactly as the summary writes them, leaving out words that appear \
+only in the excerpts; any disputed claim the summary states as fact without saying who claims \
+it; and in "repeats" the numbers of points that say nothing another point doesn't already say, \
+or that a newer point has overtaken.
 
 Answer with JSON only:
-{"points": [{"point": 1, "verdict": "supported", "reason": "..."}], \
-"loaded_words": [], "unattributed_claims": []}"""
+{"points": [{"point": 1, "words": {"A1": "..."}, "who": "...", "differs": "", \
+"verdict": "supported"}], "loaded_words": [], "unattributed_claims": [], "repeats": []}"""
 
 
 def passage_ids(passages: list[Article]) -> dict[str, Article]:

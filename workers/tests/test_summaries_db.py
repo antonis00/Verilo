@@ -114,7 +114,10 @@ BAD = {
     ]
 }
 VERDICTS = {
-    "points": [{"point": 1, "verdict": "supported"}, {"point": 2, "verdict": "supported"}],
+    "points": [
+        {"point": 1, "verdict": "supported", "words": {"A1": "40 ministers attended the summit"}},
+        {"point": 2, "verdict": "supported", "words": {"A2": "ministers gathered in Lisbon"}},
+    ],
     "loaded_words": [],
     "unattributed_claims": [],
 }

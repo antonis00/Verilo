@@ -31,7 +31,12 @@ def test_the_report_counts_what_each_layer_caught():
 
     def model(role, system, user, **_):
         # Supports point 1, objects to point 2, as a perfect checker would here.
-        verdicts = [{"point": 1, "verdict": "supported"}, {"point": 2, "verdict": "not_supported"}]
+        case = next(c for c in cases if c["points"][0]["text"] in user)
+        words = {k: case["excerpts"][k] for k in case["points"][0]["sources"]}
+        verdicts = [
+            {"point": 1, "verdict": "supported", "words": words},
+            {"point": 2, "verdict": "not_supported"},
+        ]
         return Completion(
             "", {"points": verdicts, "loaded_words": [], "unattributed_claims": []}, "f", "m"
         )

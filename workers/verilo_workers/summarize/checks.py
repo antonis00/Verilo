@@ -39,6 +39,11 @@ def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
+def plain_words(text: str) -> str:
+    """Only the words, to find copied ones whatever the punctuation around them."""
+    return " ".join(re.findall(r"\w+", normalise(text)))
+
+
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 
 
