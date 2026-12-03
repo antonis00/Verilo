@@ -173,14 +173,21 @@ async function Desk() {
     openReports(),
     adminClient()
       .from("pipeline_runs")
-      .select("started_at, ok, error")
+      .select("started_at, ok, error, summary")
       .order("started_at", { ascending: false })
       .limit(1)
-      .maybeSingle<{ started_at: string; ok: boolean; error: string | null }>(),
+      .maybeSingle<{
+        started_at: string;
+        ok: boolean;
+        error: string | null;
+        summary: string | null;
+      }>(),
   ]);
   const run = lastRun.data;
   // The pipeline runs every minute; quiet for 15 minutes means it has stopped.
   const stalled = !run || now - Date.parse(run.started_at) > 15 * 60_000;
+  // "summaries 1 published, 0 failed, 4 waiting (summaries at their limit until 14:20 UTC)"
+  const held = run?.summary?.match(/, (\d+) waiting \(([^)]+)\)/);
   const rows = sources.data ?? [];
   const active = rows.filter((s) => s.status === "active");
   const failing = active.filter((s) =>
@@ -228,6 +235,7 @@ async function Desk() {
             Pipeline last ran <time dateTime={run.started_at}>{ago(run.started_at, now)}</time>
             {run.ok ? "" : `, and failed: ${run.error ?? "unknown error"}`}
             {stalled ? ". It runs every minute, so it has stopped: start it again." : "."}
+            {held ? ` ${held[1]} stories are waiting for a summary: ${held[2]}.` : ""}
           </>
         ) : (
           "The pipeline hasn’t run yet."

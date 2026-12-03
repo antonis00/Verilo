@@ -24,7 +24,12 @@ from verilo_workers.summarize.eligibility import Article
 WINDOW = timedelta(hours=48)
 RESUMMARISE_AFTER = timedelta(hours=2)
 MIN_NEW = 3
-ATTEMPTS = 2
+ATTEMPTS = 3  # drafts a story may take: the first, a rewrite for code, a rewrite for the checker
+RETRY_FAILED = timedelta(hours=1)
+# A provider's trouble isn't the story's: it waits this long and tries again, uncounted.
+TROUBLE_WAITS = [timedelta(minutes=m) for m in (1, 5, 30)]
+TROUBLE_STOP = 3  # this many in a row, across stories, and summaries rest
+TROUBLE_REST = timedelta(minutes=30)
 
 
 def _limit(name: str, default: int) -> int:
@@ -35,6 +40,17 @@ def _limit(name: str, default: int) -> int:
 
 VERDICTS = {"supported", "not_supported", "contradicted"}
 MAX_FAILED_PER_DAY = 2
+
+
+class Trouble(Exception):
+    """The model or its provider failed, so nothing is known about the summary."""
+
+
+# Kept while the process runs (`pipeline --loop`); a restart just tries again.
+_story_waits: dict[int, tuple[int, datetime]] = {}  # story: times in a row, not before
+_trouble = {"in a row": 0, "until": None}
+# Drafts that passed the code checks when the checker model was rate-limited, by their excerpts.
+_parked: dict[tuple[int, ...], dict] = {}
 
 Complete = Callable[..., object]
 
@@ -62,7 +78,8 @@ def _candidates(conn: psycopg.Connection, now: datetime, story_ids: list[int] | 
 def _articles(conn: psycopg.Connection, story_id: int) -> list[Article]:
     rows = conn.execute(
         """select a.id, a.source_id, s.name as source, s.tier, s.lean::text as lean, a.kind,
-                  a.title, a.snippet, coalesce(a.published_at, a.fetched_at) as published_at
+                  a.title, a.snippet, coalesce(a.published_at, a.fetched_at) as published_at,
+                  a.fetched_at
            from public.articles a join public.sources s on s.id = a.source_id
            where a.story_id = %s""",
         (story_id,),
@@ -86,10 +103,30 @@ def _due(row, articles: list[Article], now: datetime) -> bool:
         return False
     if row["last_status"] is None:
         return True
-    new = [a for a in eligibility.trusted(articles) if a.id not in set(row["last_ids"])]
-    if len(new) < MIN_NEW:
-        return False
-    return row["last_status"] == "failed" or now - row["last_at"] > RESUMMARISE_AFTER
+    # Reports that arrived since: not those merely left out of the excerpts (at most 12 go in).
+    new = [
+        a for a in eligibility.trusted(articles) if a.fetched_at and a.fetched_at > row["last_at"]
+    ]
+    if row["last_status"] == "failed":
+        # The same excerpts would give the same draft, so a retry needs something new.
+        return bool(new) and now - row["last_at"] > RETRY_FAILED
+    return len(new) >= MIN_NEW and now - row["last_at"] > RESUMMARISE_AFTER
+
+
+def _ordered(rows: list) -> list:
+    """Stories with no summary yet, then those whose last try failed, then updates; each by outlets
+    and recency (the query's order). Every third place is for an update, so that the big stories
+    of the day don't go stale behind new ones."""
+    first = [r for r in rows if r["last_status"] is None]
+    again = [r for r in rows if r["last_status"] == "failed"]
+    updates = [r for r in rows if r["last_status"] not in (None, "failed")]
+    waiting, ordered = first + again, []
+    while waiting or updates:
+        ordered += waiting[:2]
+        del waiting[:2]
+        ordered += updates[:1]
+        del updates[:1]
+    return ordered
 
 
 _INLINE_IDS = re.compile(
@@ -112,7 +149,8 @@ def _points(data: dict | None, outlets: dict[str, str] | None = None) -> list[di
     out = []
     for p in points:
         if isinstance(p, dict):
-            sources = list(p["sources"]) if isinstance(p.get("sources"), list) else []
+            given = p.get("sources")
+            sources = [s for s in given if isinstance(s, str)] if isinstance(given, list) else []
             text = str(p.get("text", ""))
             text = checks.invisible(text)
             for found in _INLINE_IDS.findall(text):
@@ -135,12 +173,24 @@ def _with_articles(points: list[dict], by_id: dict) -> list[dict]:
     ]
 
 
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _elsewhere(problem: dict) -> str:
+    ids = problem.get("elsewhere") or []
+    if not ids:
+        return ""
+    return f" (it is in {', '.join(ids)}: cite that too, but only if it states this point)"
+
+
 def _model_check(data: dict | None, points: list[dict]) -> checks.Check:
     """The checker model's verdicts as one check: every point supported, nothing loaded. A loaded
     word counts only if the summary really uses it (checkers also list the excerpts' words)."""
     n_points = len(points)
     summary = checks.normalise(" ".join(p["text"] for p in points))
-    verdicts = (data or {}).get("points")
+    data = data if isinstance(data, dict) else {}
+    verdicts = data.get("points")
     problems = []
     if not isinstance(verdicts, list):
         return checks.Check("model", False, {"problems": ["no verdicts in the reply"]})
@@ -151,16 +201,16 @@ def _model_check(data: dict | None, points: list[dict]) -> checks.Check:
     for i in range(1, n_points + 1):
         v = by_point.get(i)
         verdict = v.get("verdict") if v else None
-        if verdict not in VERDICTS:
+        if not isinstance(verdict, str) or verdict not in VERDICTS:
             problems.append({"point": i, "verdict": "missing"})
         elif verdict != "supported":
             problems.append({"point": i, "verdict": verdict, "reason": v.get("reason", "")})
     loaded = [
         w
-        for w in (data.get("loaded_words") or [])
+        for w in _list(data.get("loaded_words"))
         if isinstance(w, str) and w.strip() and checks.normalise(w) in summary
     ]
-    unattributed = [c for c in (data.get("unattributed_claims") or []) if c]
+    unattributed = [c for c in _list(data.get("unattributed_claims")) if c]
     detail = {
         "problems": problems,
         "loaded_words": loaded,
@@ -185,8 +235,11 @@ def feedback(failed: list[checks.Check]) -> list[str]:
         elif c.name == "numbers":
             lines += [
                 f"point {p['point']}: the number {p['number']} is not in its cited excerpts"
+                + _elsewhere(p)
                 for p in d.get("problems", [])
             ]
+        elif c.name == "dates":
+            lines += [f"point {p['point']}: {p['date']}" for p in d.get("problems", [])]
         elif c.name == "quotes":
             lines += [
                 f'point {p["point"]}: the quotation "{p["quote"]}" is not word for word '
@@ -196,6 +249,7 @@ def feedback(failed: list[checks.Check]) -> list[str]:
         elif c.name == "names":
             lines += [
                 f'point {p["point"]}: "{p["name"]}" is not named in its cited excerpts'
+                + _elsewhere(p)
                 for p in d.get("problems", [])
             ]
         elif c.name == "model":
@@ -215,14 +269,42 @@ def feedback(failed: list[checks.Check]) -> list[str]:
     return lines
 
 
+def _ask(complete_fn: Complete, facts: dict, role: str, system: str, message: str):
+    """One model call. Its provider failing is Trouble, not a verdict on the summary."""
+    try:
+        reply = complete_fn(role, system, message, max_tokens=1500)
+    except RateLimited:
+        raise
+    except AIError as exc:
+        raise Trouble(f"{role}: {exc}"[:500]) from None
+    facts[role] = reply.label
+    used = facts["usage"].setdefault(role, {"calls": 0, "input": 0, "output": 0})
+    used["calls"] += 1
+    used["input"] += getattr(reply, "input_tokens", 0) or 0
+    used["output"] += getattr(reply, "output_tokens", 0) or 0
+    return reply
+
+
+def _missing(check: checks.Check) -> bool:
+    """The checker left some verdicts out and objected to nothing else."""
+    d = check.detail
+    problems = d.get("problems", [])
+    return bool(problems) and all(
+        p == "no verdicts in the reply" or (isinstance(p, dict) and p["verdict"] == "missing")
+        for p in problems
+    )
+
+
 def summarise(
     articles: list[Article], complete_fn: Complete = complete
 ) -> tuple[list[dict], list[tuple[int, checks.Check]], dict]:
     """Write and check one story's summary. Returns (points or [] on failure, every check with
-    its attempt, facts for the record). RateLimited propagates: nothing is decided."""
+    its attempt, facts for the record). RateLimited and Trouble propagate: nothing is decided."""
     chosen = eligibility.passages(articles)
     by_id = prompts.passage_ids(chosen)
     texts = {pid: prompts.passage_text(a) for pid, a in by_id.items()}
+    outlets = {pid: a.source for pid, a in by_id.items()}
+    key = tuple(a.id for a in chosen)
     record: list[tuple[int, checks.Check]] = []
     facts = {
         "article_ids": [a.id for a in chosen],
@@ -230,56 +312,63 @@ def summarise(
         "checker": None,
         "attempts": 0,
         "draft": [],  # the last draft, kept with a failure so it can be looked at
+        "usage": {},
     }
     notes: list[str] = []
-    for attempt in range(1, ATTEMPTS + 1):
+    points: list[dict] = []
+    parked = _parked.pop(key, None)
+    if parked:
+        record, facts, points = parked["record"], parked["facts"], parked["points"]
+    for attempt in range(facts["attempts"] or 1, ATTEMPTS + 1):
         facts["attempts"] = attempt
-        try:
-            draft = complete_fn(
+        if not (parked and attempt == parked["facts"]["attempts"]):
+            draft = _ask(
+                complete_fn,
+                facts,
                 "writer",
                 prompts.WRITER_SYSTEM,
-                prompts.writer_message(by_id, notes),
-                max_tokens=1500,
+                prompts.writer_message(by_id, notes, points),
             )
-        except RateLimited:
-            raise
-        except AIError as exc:
-            record.append((attempt, checks.Check("writer", False, {"error": str(exc)[:500]})))
-            break
-        facts["writer"] = draft.label
-        points = _points(draft.data, {pid: a.source for pid, a in by_id.items()})
+            points = _points(draft.data, outlets)
+        parked = None
         facts["draft"] = _with_articles(points, by_id)
         results = checks.run(points, texts)
         if all(c.passed for c in results):
-            try:
-                verdict = complete_fn(
-                    "checker",
-                    prompts.CHECKER_SYSTEM,
-                    prompts.checker_message(by_id, points),
-                    max_tokens=1500,
-                )
-            except RateLimited:
-                raise
-            except AIError as exc:
-                record += [(attempt, c) for c in results]
-                record.append((attempt, checks.Check("checker", False, {"error": str(exc)[:500]})))
-                break
-            facts["checker"] = verdict.label
-            if verdict.label == draft.label:
-                results.append(
-                    checks.Check(
+            for _ in range(2):  # again, once, when it leaves verdicts out
+                try:
+                    verdict = _ask(
+                        complete_fn,
+                        facts,
+                        "checker",
+                        prompts.CHECKER_SYSTEM,
+                        prompts.checker_message(by_id, points),
+                    )
+                except RateLimited:
+                    if len(_parked) >= 20:
+                        _parked.clear()
+                    _parked[key] = {"record": record, "facts": facts, "points": points}
+                    raise
+                if verdict.label == facts["writer"]:
+                    check = checks.Check(
                         "model",
                         False,
                         {"problems": ["the checker must be a different model from the writer"]},
                     )
-                )
+                    break
+                check = _model_check(verdict.data, points)
+                if not _missing(check):
+                    break
             else:
-                results.append(_model_check(verdict.data, points))
+                raise Trouble("checker: verdicts missing twice")
+            results.append(check)
+        results.append(checks.Check("draft", True, {"points": facts["draft"]}))
         record += [(attempt, c) for c in results]
         failed = [c for c in results if not c.passed]
         if not failed:
+            record.append((attempt, checks.Check("usage", True, facts["usage"])))
             return _with_articles(points, by_id), record, facts
         notes = feedback(failed)
+    record.append((facts["attempts"], checks.Check("usage", True, facts["usage"])))
     return [], record, facts
 
 
@@ -334,49 +423,91 @@ def _store(conn, story_id: int, points, record, facts) -> int:
     return summary_id
 
 
+def _budget(conn, now: datetime, per_round: int, per_day: int, per_hour: int):
+    """How many summaries may be tried now, and when not any, until when."""
+    rows = conn.execute(
+        "select created_at from public.story_summaries where created_at > %s order by created_at",
+        (now - timedelta(days=1),),
+    ).fetchall()
+    times = [r["created_at"] for r in rows]
+    hour = [t for t in times if t > now - timedelta(hours=1)]
+    until = None
+    if times and len(times) >= per_day > 0:
+        until = times[len(times) - per_day] + timedelta(days=1)
+    elif len(hour) >= per_hour:
+        until = hour[len(hour) - per_hour] + timedelta(hours=1)
+    return max(0, min(per_round, per_day - len(times), per_hour - len(hour))), until
+
+
+def _note_trouble(story_id: int, exc: Exception, now: datetime) -> None:
+    times = _story_waits.get(story_id, (0, now))[0] + 1
+    wait = TROUBLE_WAITS[min(times, len(TROUBLE_WAITS)) - 1]
+    _story_waits[story_id] = (times, now + wait)
+    _trouble["in a row"] += 1
+    if _trouble["in a row"] >= TROUBLE_STOP:
+        _trouble.update({"in a row": 0, "until": now + TROUBLE_REST})
+    print(f"summary of story {story_id} put off: {type(exc).__name__}: {exc}"[:400], flush=True)
+
+
 def summarize_due(
     conn: psycopg.Connection,
     now: datetime | None = None,
     *,
     per_round: int | None = None,
     per_day: int | None = None,
+    per_hour: int | None = None,
     story_ids: list[int] | None = None,
     complete_fn: Complete = complete,
-) -> dict[str, int]:
+) -> dict:
+    """Summarise what is due. `queue` in the result counts the stories that could have a summary
+    tried and weren't, and `note` says why when something holds summaries up."""
     now = now or datetime.now(UTC)
-    counts = {"published": 0, "failed": 0, "waiting": 0, "ineligible": 0}
+    counts = {"published": 0, "failed": 0, "waiting": 0, "ineligible": 0, "queue": 0, "note": ""}
     if complete_fn is complete:
         try:
             ai_config.role("writer"), ai_config.role("checker")
         except (AIError, ValueError) as exc:
             print(f"summaries off: {exc}", flush=True)
+            counts["note"] = "summaries off: no AI model set"
             return counts
-    today = conn.execute(
-        "select count(*) as n from public.story_summaries where created_at > %s",
-        (now - timedelta(days=1),),
-    ).fetchone()["n"]
     per_round = _limit("PER_ROUND", 3) if per_round is None else per_round
     per_day = _limit("PER_DAY", 60) if per_day is None else per_day
-    budget = max(0, min(per_round, per_day - today))
+    per_hour = _limit("PER_HOUR", 12) if per_hour is None else per_hour
+    budget, until = _budget(conn, now, per_round, per_day, per_hour)
+    if until:
+        counts["note"] = f"summaries at their limit until {until:%H:%M} UTC"
+    if _trouble["until"] and _trouble["until"] > now and complete_fn is complete:
+        budget = 0
+        counts["note"] = (
+            f"summaries resting until {_trouble['until']:%H:%M} UTC: the AI provider keeps failing"
+        )
+    ready = []
     for row in _candidates(conn, now, story_ids):
-        if budget == 0:
-            break
         articles = _articles(conn, row["id"])
         if not eligibility.check(articles, _topics(conn, row["id"])).eligible:
             counts["ineligible"] += 1
-            continue
-        if not _due(row, articles, now):
-            continue
+        elif _due(row, articles, now) and _story_waits.get(row["id"], (0, now))[1] <= now:
+            ready.append({**row, "articles": articles})
+    ready = _ordered(ready)
+    counts["queue"] = len(ready)
+    for row in ready[:budget]:
         # No transaction stays open while the models work (see llm_topics.tag_pending).
         conn.commit()
         try:
-            points, record, facts = summarise(articles, complete_fn)
+            points, record, facts = summarise(row["articles"], complete_fn)
         except RateLimited as exc:
             print(f"summaries paused: {exc}", flush=True)
             counts["waiting"] += 1
+            counts["note"] = f"summaries paused: {exc}"
             break
+        except Exception as exc:  # one story's trouble never stops the others
+            _note_trouble(row["id"], exc, now)
+            counts["note"] = f"a summary was put off: {exc}"[:200]
+            continue
+        _story_waits.pop(row["id"], None)
+        _trouble["in a row"] = 0
         _store(conn, row["id"], points, record, facts)
         conn.commit()
         counts["published" if points else "failed"] += 1
-        budget -= 1
+        counts["queue"] -= 1
     return counts

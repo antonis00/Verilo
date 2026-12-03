@@ -143,7 +143,10 @@ def _round(database_url: str | None) -> str:
         f"AI-tagged {tagged['tagged']} of {tagged['looked at']}; placed {placed['placed']} "
         f"({placed['new stories']} new stories); merged {merged}; "
         f"placed on the map {located['placed']} of {located['looked at']}; "
-        f"summaries {summaries['published']} published, {summaries['failed']} failed; {own}; "
+        f"summaries {summaries['published']} published, {summaries['failed']} failed, "
+        f"{summaries['queue']} waiting"
+        + (f" ({summaries['note']})" if summaries["note"] else "")
+        + f"; {own}; "
         f"{note}"
     )
 

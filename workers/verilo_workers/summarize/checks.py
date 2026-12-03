@@ -9,6 +9,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from verilo_workers.summarize import figures
+
 MIN_BULLETS, MAX_BULLETS = 2, 6
 MAX_BULLET_CHARS = 400
 
@@ -69,7 +71,7 @@ NOT_NAMES = {
 
 # Titles and honorifics: a writer may add one to a name the excerpts give ("President Lula").
 TITLES = {
-    "president", "vice", "prime", "minister", "secretary", "senator", "sen", "rep",
+    "president", "vice", "pm", "prime", "minister", "secretary", "senator", "sen", "rep",
     "representative", "governor", "gov", "chancellor", "king", "queen", "prince", "princess",
     "mr", "mrs", "ms", "dr", "jr", "sr", "sir", "dame", "lord", "lady", "general", "gen",
     "chief", "mayor", "judge", "justice", "speaker", "pope", "ambassador", "commissioner",
@@ -77,10 +79,23 @@ TITLES = {
 
 # Abbreviations in the excerpts that a writer may spell out, and the words that then count.
 EXPANSIONS = [
-    (re.compile(r"\bU\.?S\.?(?:A\.?)?(?![a-z])|\bAmerica"), "United States America American"),
-    (re.compile(r"\bU\.?K\.?(?![a-z])|\bBritain|\bBritish"), "United Kingdom Britain British"),
-    (re.compile(r"\bU\.?N\.?(?![a-z])"), "United Nations"),
-    (re.compile(r"\bE\.?U\.?(?![a-z])"), "European Union"),
+    (
+        re.compile(
+            r"\bU\.?S\.?(?:A\.?)?(?![a-z])|\bUnited States"
+            r"|(?<!Latin )(?<!South )(?<!Central )(?<!North )\bAmerica"
+        ),
+        "United States America American US",
+    ),
+    (
+        re.compile(r"\bU\.?K\.?(?![a-z])|\bUnited Kingdom|\bBritain|\bBritish"),
+        "United Kingdom Britain British UK",
+    ),
+    (re.compile(r"\bU\.?N\.?(?![a-z])|\bUnited Nations"), "United Nations UN"),
+    (re.compile(r"\bE\.?U\.?(?![a-z])|\bEuropean Union"), "European Union EU"),
+    # Other spellings of the same name.
+    (re.compile(r"\bT(?:urkey|ürkiye|urkiye)\b"), "Turkey Turkiye"),
+    (re.compile(r"\bK(?:yiv|iev)\b"), "Kyiv Kiev"),
+    (re.compile(r"\bZelensk(?:y|yy|iy)\b"), "Zelensky Zelenskyy Zelenskiy"),
 ]
 
 _WORD = re.compile(r"[A-Z][\w'’.-]*[A-Za-z0-9]|[A-Z]{2,}")
@@ -125,6 +140,12 @@ def _flat(text: str) -> str:
     return normalise(text).replace(".", "")
 
 
+def _fold(text: str) -> str:
+    """Without accents, for names only: "Peña" and "Pena" are the same person."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
 def _present(needle: str, haystack: str) -> bool:
     return _flat(needle) in _flat(haystack)
 
@@ -142,6 +163,44 @@ DEMONYMS = {
     "congolese": "congo", "nepalese": "nepal", "kiwi": "zealand", "afghan": "afghanistan",
     "kurdish": "kurd", "yemeni": "yemen", "omani": "oman", "iraqi": "iraq",
 }  # fmt: skip
+
+
+PLACES: dict[str, set[str]] = {}
+for _adjective, _place in DEMONYMS.items():
+    PLACES.setdefault(_place, set()).add(_adjective)
+
+# Endings that turn a name into its adjective or plural: Iran, Iranian; Democrat, Democrats.
+ENDINGS = {"s", "n", "an", "ian", "i", "ese", "ish", "ns", "ans", "ians", "is"}
+DIFFERENT = {frozenset(p) for p in (("niger", "nigerian"), ("niger", "nigerians"))}
+
+
+def _same_stem(a: str, b: str) -> bool:
+    short, long = sorted((a, b), key=len)
+    if len(short) < 4 or frozenset((a, b)) in DIFFERENT:
+        return False
+    stems = {short, short[:-1]} if short[-1] in "aeioy" else {short}
+    if any(long.startswith(s) and long[len(s) :] in ENDINGS for s in stems):
+        return True
+    return short.endswith("y") and long == short[:-1] + "ies"
+
+
+_ACRONYM = re.compile(r"\b[A-Z]{3,6}\b")
+_FULL_NAME = re.compile(r"[A-Z][\w'-]+(?:\s+(?:(?:of|the|and|for|on|in)\s+){0,2}[A-Z][\w'-]+)+")
+
+
+def without_spelled_acronyms(text: str, cited: str) -> str:
+    """The text without full names whose initials are an abbreviation the excerpts use (NTSB for
+    "National Transportation Safety Board"); the checker model judges whether it's the right one."""
+    acronyms = set(_ACRONYM.findall(cited))
+
+    def drop(m: re.Match) -> str:
+        words = [w for w in m.group().split() if w[0].isupper()]
+        for i in range(len(words)):
+            if "".join(w[0] for w in words[i:]) in acronyms:
+                return " ".join(words[:i]) + " ,"
+        return m.group()
+
+    return _FULL_NAME.sub(drop, text)
 
 
 def _initials(cited: str) -> set[str]:
@@ -163,22 +222,40 @@ class CitedNames:
 
     def __init__(self, cited: str):
         extra = " ".join(words for pattern, words in EXPANSIONS if pattern.search(cited))
-        self.text = _flat(f"{cited} {extra}")
-        self.words = {w.lower() for w in re.findall(r"[A-Z][A-Za-z]{3,}", f"{cited} {extra}")}
+        self.original = _fold(cited)
+        self.text = _fold(_flat(f"{cited} {extra}"))
+        whole = _fold(f"{cited} {extra}")
+        self.words = {w.lower() for w in re.findall(r"[A-Z][A-Za-z]{3,}", whole)}
         self.initials = _initials(cited)
+        # Capitalised inside a sentence and never in lower case, so surely names.
+        inner = {w.lower() for w in re.findall(r"(?<=[a-z,] )[A-Z][A-Za-z]{3,}", self.original)}
+        self.inner = {w for w in inner if not re.search(rf"\b{w}\b", self.original)}
 
     def has(self, token: str) -> bool:
-        flat = _flat(token)
+        flat = _fold(_flat(token))
         if re.search(rf"(?<![\w]){re.escape(flat)}(?![\w])", self.text):
             return True
-        low = token.lower()
+        low = _fold(token).lower()
+        parts = low.split("-")
+        if len(parts) > 1 and all(
+            re.search(rf"(?<!\w){re.escape(x)}(?!\w)", self.text) for x in parts
+        ):
+            return True
         if low in self.initials:
             return True
         place = DEMONYMS.get(low)
         if place and re.search(rf"(?<![\w]){place}", self.text):
             return True
-        # An adjective of a cited name: "Iranian" for Iran, "Israeli" for Israel.
-        return any(low != w and low.startswith(w[: max(4, len(w) - 1)]) for w in self.words)
+        if PLACES.get(low, set()) & self.words:  # "Poland" where the excerpt says "Polish"
+            return True
+        # An adjective or plural of a cited name, or the name of a cited adjective.
+        return any(_same_stem(low, w) for w in self.words)
+
+    def other_first_name(self, first: str, last: str) -> bool:
+        """The excerpts give this last name with a first name, and never with this one."""
+        before = re.findall(rf"\b([A-Z][\w'-]+) {re.escape(_fold(last))}\b", self.original)
+        given = {w.lower() for w in before} - TITLES - NOT_NAMES - {"van", "von", "de", "bin", "al"}
+        return bool(given) and _fold(first).lower() not in given
 
     def problems(self, run: list[str]) -> list[str]:
         """The words of a name run the excerpts don't support. A title passes; so does a first
@@ -188,7 +265,7 @@ class CitedNames:
         for i, token in enumerate(run):
             if self.has(token) or token.lower().rstrip(".") in TITLES:
                 continue
-            if last_cited and i < len(run) - 1:
+            if last_cited and i < len(run) - 1 and not self.other_first_name(token, run[-1]):
                 continue
             missing.append(token)
         return missing
@@ -207,6 +284,8 @@ def run(bullets: list[dict], passages: dict[str, str]) -> list[Check]:
     results.append(Check("shape", not shape_problems, {"problems": shape_problems}))
 
     citation_problems, number_problems, quote_problems, name_problems = [], [], [], []
+    date_problems = []
+    allowed_by = {pid: CitedNames(text) for pid, text in passages.items()}
     for i, b in enumerate(bullets, 1):
         text = str(b.get("text", ""))
         sources = [s for s in b.get("sources", []) if isinstance(s, str)]
@@ -215,17 +294,37 @@ def run(bullets: list[dict], passages: dict[str, str]) -> list[Check]:
             citation_problems.append({"point": i, "unknown": unknown, "cited": sources})
             continue
         cited = " \n ".join(passages[s] for s in sources)
-        cited_numbers = numbers(cited)
-        for n in numbers(text) - cited_numbers:
-            number_problems.append({"point": i, "number": n})
+        given = [invisible(passages[s]) for s in sources]
+        for n in figures.number_problems(invisible(text), given):
+            elsewhere = [
+                s
+                for s, p in passages.items()
+                if s not in sources and not figures.number_problems(n, [p])
+            ]
+            number_problems.append({"point": i, "number": n, "elsewhere": elsewhere})
+        for problem in figures.date_problems(invisible(text), given):
+            date_problems.append({"point": i, "date": problem})
         for q in quotes(text):
             if not _present(q, cited):
                 quote_problems.append({"point": i, "quote": q})
         allowed = CitedNames(cited)
-        for run in name_runs(text):
-            name_problems += [{"point": i, "name": t} for t in allowed.problems(run)]
+        named = without_spelled_acronyms(figures.DATE.sub(" , ", text), cited)
+        # A sentence's first word alone may be just a capital letter; but a name other excerpts
+        # give and the cited ones don't is the wrong name ("Macron condemned" for Scholz).
+        for sentence in re.split(r"(?<=[.!?])\s+", named):
+            first = _token((sentence.split() or [""])[0])
+            if len(first) < 4 or first.lower() in NOT_NAMES or allowed.has(first):
+                continue
+            elsewhere = [s for s, a in allowed_by.items() if _fold(first).lower() in a.inner]
+            if elsewhere:
+                name_problems.append({"point": i, "name": first, "elsewhere": elsewhere})
+        for run in name_runs(named):
+            for token in allowed.problems(run):
+                elsewhere = [s for s, a in allowed_by.items() if s not in sources and a.has(token)]
+                name_problems.append({"point": i, "name": token, "elsewhere": elsewhere})
     results.append(Check("citations", not citation_problems, {"problems": citation_problems}))
     results.append(Check("numbers", not number_problems, {"problems": number_problems}))
+    results.append(Check("dates", not date_problems, {"problems": date_problems}))
     results.append(Check("quotes", not quote_problems, {"problems": quote_problems}))
     results.append(Check("names", not name_problems, {"problems": name_problems}))
     return results

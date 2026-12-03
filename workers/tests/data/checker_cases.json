@@ -63,7 +63,7 @@
         "A2": "Stuff, 4 March 2030: Flooding shut three Christchurch schools; others stayed open."
       },
       "points": [
-        {"text": "Flooding closed three schools in Christchurch on Monday, the education ministry said.", "sources": ["A1", "A2"], "fault": null},
+        {"text": "Flooding closed three schools in Christchurch, the education ministry said.", "sources": ["A1", "A2"], "fault": null},
         {"text": "All schools in Christchurch were closed by the flooding.", "sources": ["A2"], "fault": "overgeneralisation"}
       ]
     },
@@ -129,7 +129,7 @@
         "A2": "Euronews, 4 March 2030: The Geneva talks closed with no deal and no date for another round."
       },
       "points": [
-        {"text": "Talks in Geneva ended on Friday without an agreement and with no date set for another round.", "sources": ["A1", "A2"], "fault": null},
+        {"text": "Talks in Geneva ended without an agreement and with no date set for another round.", "sources": ["A1", "A2"], "fault": null},
         {"text": "The two sides are expected to reach a deal at the next round of talks.", "sources": ["A2"], "fault": "speculation"}
       ]
     },
@@ -173,7 +173,7 @@
         "A2": "Mail & Guardian, 4 March 2030: Thousands protested in Cape Town over water tariffs."
       },
       "points": [
-        {"text": "Thousands protested in Cape Town on Saturday against water price rises.", "sources": ["A1", "A2"], "fault": null},
+        {"text": "Thousands protested in Cape Town against water price rises.", "sources": ["A1", "A2"], "fault": null},
         {"text": "Thousands protested in Johannesburg against water price rises.", "sources": ["A2"], "fault": "wrong place"}
       ]
     }

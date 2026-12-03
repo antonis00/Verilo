@@ -104,13 +104,13 @@ def add(conn, sid, slug):
 GOOD = {
     "points": [
         {"text": "Officials said 40 ministers attended the summit in Lisbon.", "sources": ["A1"]},
-        {"text": "The summit took place on Thursday.", "sources": ["A2", "A3"]},
+        {"text": "The summit took place.", "sources": ["A2", "A3"]},
     ]
 }
 BAD = {
     "points": [
         {"text": "Officials said 45 ministers attended.", "sources": ["A1"]},
-        {"text": "The summit took place on Thursday.", "sources": ["A2"]},
+        {"text": "The summit took place.", "sources": ["A2"]},
     ]
 }
 VERDICTS = {
@@ -118,13 +118,14 @@ VERDICTS = {
     "loaded_words": [],
     "unattributed_claims": [],
 }
-NOTHING = {"published": 0, "failed": 0, "waiting": 0, "ineligible": 0}
+NOTHING = {"published": 0, "failed": 0, "waiting": 0, "ineligible": 0, "queue": 0, "note": ""}
 
 
 def due(conn, *args, **kwargs):
     """summarize_due with its own daily cap: the real one counts every summary in the database,
     and a running pipeline may have used it up."""
     kwargs.setdefault("per_day", 10_000)
+    kwargs.setdefault("per_hour", 10_000)
     return summarize_due(conn, *args, **kwargs)
 
 
@@ -166,7 +167,8 @@ def test_a_checked_summary_is_published_with_its_sources_and_shown_on_the_card(c
         "fake:writer-model",
         "fake:checker-model",
     )
-    assert row["checks"] == 6  # shape, citations, numbers, quotes, names, model
+    # shape, citations, numbers, dates, quotes, names, model; the draft and the calls
+    assert row["checks"] == 9
     assert all(set(b["article_ids"]) <= set(row["article_ids"]) for b in row["bullets"])
     assert card(conn, sid)["bullets"][0]["text"].startswith("Officials said 40")
     # Nothing new since: not summarised again.
@@ -182,7 +184,7 @@ def test_a_draft_failing_a_check_is_rewritten_with_the_problem_named(conn):
     assert summaries(conn, sid)[0]["attempts"] == 2
 
 
-def test_failing_twice_keeps_headlines_only_and_logs_why(conn):
+def test_failing_every_draft_keeps_headlines_only_and_logs_why(conn):
     sid = story(conn, THREE)
     rejected = {
         **VERDICTS,
@@ -191,7 +193,7 @@ def test_failing_twice_keeps_headlines_only_and_logs_why(conn):
             {"point": 2, "verdict": "supported"},
         ],
     }
-    fn = fake(GOOD, GOOD, verdict=rejected)
+    fn = fake(GOOD, GOOD, GOOD, verdict=rejected)
     assert due(conn, NOW, story_ids=[sid], complete_fn=fn)["failed"] == 1
     [row] = summaries(conn, sid)
     assert row["status"] == "failed"
@@ -209,14 +211,30 @@ def test_a_story_without_enough_outlets_is_never_sent_to_a_model(conn):
     assert summaries(conn, sid) == []
 
 
-def test_rate_limits_pause_without_recording_and_errors_are_recorded(conn):
+def test_rate_limits_and_provider_errors_pause_without_recording(conn):
     sid = story(conn, THREE)
     fn = fake(fail={"writer": RateLimited(30)})
     assert due(conn, NOW, story_ids=[sid], complete_fn=fn)["waiting"] == 1
     assert summaries(conn, sid) == []
     fn = fake(GOOD, fail={"checker": AIError("checker unreachable")})
-    assert due(conn, NOW, story_ids=[sid], complete_fn=fn)["failed"] == 1
-    assert "checker unreachable" in summaries(conn, sid)[0]["failure"]
+    r = due(conn, NOW, story_ids=[sid], complete_fn=fn)
+    assert (r["failed"], r["queue"]) == (0, 1)
+    assert "checker unreachable" in r["note"]
+    assert summaries(conn, sid) == []  # the provider's trouble isn't the summary's
+    # Put off for a minute, then tried again.
+    assert due(conn, NOW, story_ids=[sid], complete_fn=fake()) == NOTHING
+    later = NOW + timedelta(minutes=2)
+    assert due(conn, later, story_ids=[sid], complete_fn=fake(GOOD))["published"] == 1
+
+
+def test_the_hourly_limit_spreads_summaries_and_says_until_when(conn):
+    sid = story(conn, THREE)
+    due(conn, NOW, story_ids=[sid], complete_fn=fake(GOOD))
+    other = story(conn, THREE)
+    now = datetime.now(UTC)
+    r = due(conn, now, story_ids=[other], per_hour=1, complete_fn=fake())
+    assert (r["published"], r["queue"]) == (0, 1)
+    assert "at their limit until" in r["note"]
 
 
 def test_the_same_model_cannot_check_its_own_summary(conn):
@@ -235,7 +253,7 @@ def test_new_reports_replace_an_older_summary_and_the_daily_cap_holds(conn):
         add(conn, sid, slug)
     conn.commit()
     later = NOW + timedelta(hours=3)
-    assert due(conn, later, story_ids=[sid], per_day=0, complete_fn=fake()) == NOTHING
+    assert due(conn, later, story_ids=[sid], per_day=0, complete_fn=fake())["published"] == 0
     assert due(conn, later, story_ids=[sid], complete_fn=fake(GOOD))["published"] == 1
     assert [r["status"] for r in summaries(conn, sid)] == ["superseded", "published"]
 

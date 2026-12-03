@@ -33,11 +33,12 @@ def test_numbers_names_and_quotes_must_be_in_the_cited_excerpt_not_just_any():
         {"text": 'He said "we will rebuild every home".', "sources": ["A2"]},
     ]
     r = by_name(checks.run(points, PASSAGES))
-    assert r["numbers"].detail["problems"] == [{"point": 1, "number": "1300"}]
-    assert r["names"].detail["problems"] == [{"point": 2, "name": "Erdogan"}]
+    assert [(p["point"], p["number"]) for p in r["numbers"].detail["problems"]] == [(1, "1,300")]
+    assert r["names"].detail["problems"] == [{"point": 2, "name": "Erdogan", "elsewhere": ["A2"]}]
     assert r["quotes"].detail["problems"][0]["quote"] == "we will rebuild every home"
     lines = feedback([c for c in r.values() if not c.passed])
-    assert any("1300" in line for line in lines)
+    assert any("1,300" in line for line in lines)
+    assert any("it is in A2" in line for line in lines)
     assert any("Erdogan" in line for line in lines)
 
 
@@ -146,21 +147,85 @@ def passing(text, cited):
     return all(c.passed for c in checks.run([{"text": text, "sources": ["A1"]}] * 2, {"A1": cited}))
 
 
-def test_the_excerpt_date_the_writer_sees_can_be_used():
-    from verilo_workers.summarize.prompts import passage_text
+def test_the_day_an_excerpt_was_published_is_not_when_it_happened():
+    from verilo_workers.summarize.prompts import format_passages, passage_text
 
-    a = Article(
-        1,
-        1,
-        "BBC News",
-        1,
-        "center",
-        "news",
-        "Talks end",
-        "Talks ended.",
-        datetime(2026, 11, 24, 9, 30, tzinfo=UTC),
+    when = datetime(2026, 11, 24, 9, 30, tzinfo=UTC)  # a Tuesday
+    a = Article(1, 1, "BBC News", 1, "center", "news", "Talks end", "Talks ended.", when)
+    assert not passing("Talks ended on 24 November 2026.", passage_text(a))
+    assert "published 24 November 2026" in format_passages({"A1": a})
+    assert "09:30" not in format_passages({"A1": a})
+
+
+def dates_ok(text, body, published="24 November 2026"):
+    from verilo_workers.summarize.figures import date_problems
+
+    return not date_problems(text, [f"BBC News, {published}: {body}"])
+
+
+def test_dates_are_compared_by_the_day_they_mean():
+    for text in ("on 24 Nov 2026", "on Nov. 24, 2026", "on 24th November", "on 24\u202fNov 2026"):
+        assert dates_ok(f"It opened {text}.", "It opened on November 24.", "25 November 2026")
+    assert dates_ok("It opened on 02 Dec 2026.", "It opened on Dec 2.", "2 December 2026")
+    assert not dates_ok("It opened on 24 October.", "It opened on 24 November.")
+    assert not dates_ok("It opened on 24 November 2025.", "It opened on 24 November.")
+    # A weekday, and "yesterday", count from the day of publication.
+    assert dates_ok("It opened on 23 November.", "It opened on Monday.")
+    assert dates_ok("It opened on 23 November.", "It opened yesterday.")
+    assert not dates_ok("It opened on 24 November.", "It opened on Monday.")
+    assert not dates_ok("On Tuesday, 25 November 2026, it opened.", "Opened on November 25.")
+    # A dateline says when it was filed.
+    assert not dates_ok("It opened on 24 November.", "GENEVA, Nov 24 (Reuters) - It opened.")
+    # Relative dates mean nothing later, except inside a quotation; "in May" must be stated too.
+    assert not dates_ok("It opened on Monday.", "It opened on Monday.")
+    assert not dates_ok("It opens next week.", "It opens next week.")
+    assert dates_ok('He said "we open on Monday".', 'He said "we open on Monday".')
+    assert not dates_ok("It opened in May.", "It opened in July.")
+    assert dates_ok("It may open.", "It might open.")
+
+
+def wrong_numbers(text, body):
+    from verilo_workers.summarize.figures import number_problems
+
+    return number_problems(text, [f"BBC News, 24 November 2026: {body}"])
+
+
+def test_numbers_are_compared_with_their_size_kind_and_currency():
+    assert not wrong_numbers("It cost $3bn.", "It cost $3 billion.")
+    assert not wrong_numbers("11 were hurt.", "Eleven were hurt.")
+    assert not wrong_numbers("Twenty-one were hurt.", "21 were hurt.")
+    assert not wrong_numbers("2.5 million people.", "2.5m people.")
+    assert not wrong_numbers("Prices rose 5 percent.", "Prices rose 5%.")
+    assert not wrong_numbers("1\u202f600 left.", "1,600 left.")
+    assert not wrong_numbers("One of the two left.", "A man left.")  # grammar, not a count
+    assert wrong_numbers("It cost $3 million.", "It cost $3 billion.")
+    assert wrong_numbers("Prices rose $5.", "Prices rose 5%.")
+    assert wrong_numbers("It cost €40.", "It cost $40.")
+    assert wrong_numbers("Nine died.", "Six died.")
+    assert wrong_numbers("24 died.", "Dozens died on November 24.")  # a date is no count
+
+
+def test_names_are_matched_however_they_are_written_and_wrong_ones_still_caught():
+    assert passing("He met Peña.", "AP: He met Pena.")
+    assert passing("A request by Poland failed.", "AP: A Polish request failed.")
+    assert passing("The UN and UK met.", "AP: United Nations and Britain officials met.")
+    assert passing(
+        "The National Transportation Safety Board began it.", "AP: The NTSB began an inquiry."
     )
-    assert passing("Talks ended on 24 November 2026.", passage_text(a))
+    assert not passing("The army of Nigeria left.", "AP: The army of Niger left.")
+    assert not passing("The witness Johnson spoke.", "AP: The witness John Smith spoke.")
+    assert not passing("The speech by Melania Trump ended.", "AP: Donald Trump's speech ended.")
+    # A name that opens a sentence, when it belongs to another excerpt.
+    r = by_name(
+        checks.run(
+            [{"text": "Macron condemned the strike.", "sources": ["A1"]}] * 2,
+            {
+                "A1": "AP: Olaf Scholz condemned the strike.",
+                "A2": "BBC: It angered Macron.",
+            },
+        )
+    )
+    assert r["names"].detail["problems"][0]["elsewhere"] == ["A2"]
 
 
 def test_invisible_characters_and_punctuation_inside_quotes_are_ignored():
@@ -179,6 +244,124 @@ def test_spelled_out_names_adjectives_and_abbreviations_of_cited_names_pass():
     assert passing("The SCMP reported it.", "South China Morning Post: It happened.")
     assert passing("The ICJ ruled.", "Reuters: The International Court of Justice ruled.")
     assert not passing("Officials said Dutch ships left.", "Le Monde: France's ships left.")
+
+
+def reply(data, label="groq:writer"):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(data=data, label=label, input_tokens=100, output_tokens=20)
+
+
+STORY = [
+    Article(1, 1, "BBC News", 1, "center", "news", "Quake kills 31", "31 died in Peru.", NOW),
+    Article(2, 2, "Sky News", 2, "lean_right", "news", "Peru quake", "A hospital fell.", NOW),
+]
+GOOD = {
+    "points": [
+        {"text": "The quake killed 31 people in Peru.", "sources": ["A1"]},
+        {"text": "A hospital fell.", "sources": ["A2"]},
+    ]
+}
+BAD = {"points": [{"text": "The quake killed 32 people.", "sources": ["A1"]}, GOOD["points"][1]]}
+YES = {"points": [{"point": 1, "verdict": "supported"}, {"point": 2, "verdict": "supported"}]}
+
+
+def model(writer, checker):
+    """A stand-in for the models: their replies in turn (an exception is raised)."""
+    seen = []
+
+    def call(role, system, message, max_tokens):
+        seen.append((role, message))
+        item = (writer if role == "writer" else checker).pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return reply(item, f"groq:{role}")
+
+    call.seen = seen
+    return call
+
+
+def test_a_rewrite_sees_its_draft_and_the_calls_are_counted():
+    from verilo_workers.summarize.run import summarise
+
+    fake = model([BAD, GOOD], [YES])
+    points, record, _ = summarise(STORY, fake)
+    assert len(points) == 2
+    assert "killed 32 people" in fake.seen[1][1]
+    usage = next(c for _, c in record if c.name == "usage").detail
+    assert usage["writer"] == {"calls": 2, "input": 200, "output": 40}
+    drafts = [c.detail["points"][0]["text"] for _, c in record if c.name == "draft"]
+    assert drafts == ["The quake killed 32 people.", "The quake killed 31 people in Peru."]
+
+
+def test_the_checker_is_asked_again_for_verdicts_it_left_out():
+    from verilo_workers.summarize.run import summarise
+
+    partial = {"points": [{"point": 1, "verdict": "supported"}]}
+    fake = model([GOOD], [partial, YES])
+    assert summarise(STORY, fake)[0]
+    assert [r for r, _ in fake.seen] == ["writer", "checker", "checker"]
+
+
+def test_a_rate_limited_checker_keeps_the_draft_for_next_time():
+    import pytest
+
+    from verilo_workers.ai import RateLimited
+    from verilo_workers.summarize.run import summarise
+
+    with pytest.raises(RateLimited):
+        summarise(STORY, model([GOOD], [RateLimited(5)]))
+    fake = model([], [YES])  # the writer isn't asked again
+    assert summarise(STORY, fake)[0]
+
+
+def test_a_providers_failure_is_not_the_summarys():
+    import pytest
+
+    from verilo_workers.ai import AIError
+    from verilo_workers.summarize.run import Trouble, summarise
+
+    with pytest.raises(Trouble):
+        summarise(STORY, model([AIError("groq said 400")], []))
+
+
+def test_malformed_replies_are_problems_not_crashes():
+    from verilo_workers.summarize.run import _points
+
+    assert _points({"points": [{"text": "x", "sources": [{"id": "A1"}, 3, "A2"]}]}) == [
+        {"text": "x", "sources": ["A2"]}
+    ]
+    points = [{"text": "Officials said aid arrived."}]
+    for data in (
+        {"points": [{"point": 1, "verdict": ["supported"]}]},
+        {"points": [{"point": 1, "verdict": "supported"}], "loaded_words": 3},
+        {"points": [{"point": 1, "verdict": "supported"}], "unattributed_claims": True},
+        [],
+    ):
+        _model_check(data, points)
+
+
+def test_new_stories_come_first_and_every_third_place_is_an_update():
+    from verilo_workers.summarize.run import _due, _ordered
+
+    rows = [
+        {"id": i, "last_status": s}
+        for i, s in enumerate(["published", None, "failed", None, "published", None])
+    ]
+    assert [r["id"] for r in _ordered(rows)] == [1, 3, 0, 5, 2, 4]
+    # Only reports that arrived since the last try are new.
+    old = art(1, 1, 1, "center")
+    row = {"last_status": "failed", "last_at": NOW - timedelta(hours=2), "failed_recently": 1}
+    assert not _due(row, [old], NOW)
+    from dataclasses import replace
+
+    fresh = replace(old, fetched_at=NOW - timedelta(minutes=5))
+    assert _due(row, [fresh], NOW)
+    assert not _due({**row, "last_at": NOW - timedelta(minutes=30)}, [fresh], NOW)
+    assert not _due({**row, "last_status": "published"}, [fresh], NOW)
+    assert _due(
+        {**row, "last_status": "published", "last_at": NOW - timedelta(hours=3)}, [fresh] * 3, NOW
+    )
 
 
 def test_a_story_that_keeps_failing_is_rested():

@@ -46,6 +46,7 @@ class Article:
     title: str
     snippet: str
     published_at: datetime
+    fetched_at: datetime | None = None
 
 
 @dataclass(frozen=True)
