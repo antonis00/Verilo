@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { removeSaved } from "./actions";
 import { requireReader } from "@/lib/auth";
 import { requestTime } from "@/lib/request-time";
 import { ago } from "@/lib/sources";
@@ -58,7 +59,20 @@ async function Saved() {
           <p className="meta mt-1">
             {s!.outlet_count} {s!.outlet_count === 1 ? "outlet" : "outlets"} · saved{" "}
             <time dateTime={saved_at}>{ago(saved_at, now)}</time>
+            {s!.last_published_at > saved_at ? (
+              <span className="font-semibold text-accent"> · new reports since</span>
+            ) : null}
           </p>
+          <form action={removeSaved}>
+            <input type="hidden" name="story" value={s!.id} />
+            <button
+              type="submit"
+              aria-label={`Remove ${s!.title} from Saved stories`}
+              className="min-h-11 cursor-pointer text-sm text-ink-muted underline hover:text-ink"
+            >
+              Remove
+            </button>
+          </form>
         </li>
       ))}
     </ol>

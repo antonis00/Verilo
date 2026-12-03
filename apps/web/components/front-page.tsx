@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { forTopic, type FrontPage as Page, type Ranked, type Summary } from "@/lib/feed";
+import { SinceLastVisit, StoryMark } from "@/components/visit";
 import { StorySummary } from "@/components/story-summary";
 import { placeLabel } from "@/lib/regions";
 import { ago, LEAN_LABEL } from "@/lib/sources";
@@ -15,6 +16,8 @@ type Props = {
   empty?: { title: string; body: ReactNode };
   // On a topic's page: its slug, so each summary leads with the points about it.
   topicSlug?: string;
+  // The front page's line on what is new since the last visit.
+  since?: boolean;
   // Shown before the end: the reader's own sources, on their front page.
   extra?: ReactNode;
 };
@@ -29,6 +32,7 @@ export function FrontPage({
   label,
   empty,
   topicSlug,
+  since = false,
   extra,
 }: Props) {
   const [lead, ...rest] = page.top;
@@ -55,8 +59,20 @@ export function FrontPage({
   const side = rest.slice(0, 3);
   const grid = rest.slice(3);
   const card = { topicNames, now, personal, topicSlug };
+  const shown = [...page.top, ...page.alsoImportant];
   return (
     <>
+      {since ? (
+        <SinceLastVisit
+          stories={shown.map((s) => ({
+            id: s.card.id,
+            first: s.card.first_published_at,
+            outlets: s.outlets,
+            headline: s.headline,
+            summaryAt: s.card.summary?.created_at ?? null,
+          }))}
+        />
+      ) : null}
       <section
         aria-labelledby="top-title"
         className="grid gap-8 border-b border-rule pb-8 md:grid-cols-12 md:gap-10"
@@ -168,9 +184,14 @@ function Story({
         />
       ) : size === "lead" && story.lead.snippet ? (
         <p className="mt-4 max-w-prose text-lg text-ink-muted">{story.lead.snippet}</p>
-      ) : size === "grid" && cardLine(story, summary) ? (
-        // One line of context, so a story can be judged by more than its headline.
-        <p className="mt-2 line-clamp-2 text-sm text-ink-muted">{cardLine(story, summary)}</p>
+      ) : size !== "lead" && cardLine(story, summary) ? (
+        // One line of context, so a story can be judged by more than its headline. Beside the
+        // lead there's no room for it, so there it shows on phones, where every card is as wide.
+        <p
+          className={`mt-2 line-clamp-2 text-sm text-ink-muted ${size === "side" ? "md:hidden" : ""}`}
+        >
+          {cardLine(story, summary)}
+        </p>
       ) : null}
       <p className="meta mt-3">
         {placeLabel(story.card.places) ? `${placeLabel(story.card.places)} · ` : ""}
@@ -178,10 +199,9 @@ function Story({
         <time dateTime={story.card.last_published_at}>
           {ago(story.card.last_published_at, now)}
         </time>
+        <StoryMark id={story.card.id} />
       </p>
-      {personal && reason(story) && size !== "side" ? (
-        <p className="meta mt-1">{reason(story)}</p>
-      ) : null}
+      {personal && reason(story) ? <p className="meta mt-1">{reason(story)}</p> : null}
       {size === "lead" ? <OtherVersions story={story} /> : null}
     </article>
   );

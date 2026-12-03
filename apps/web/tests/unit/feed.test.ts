@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   forTopic,
+  isPersonal,
   placesScore,
   ALSO_IMPORTANT_MIN_OUTLETS,
   MAX_PER_SOURCE,
@@ -105,6 +106,13 @@ describe("score", () => {
     // Its excerpt and stand-in headline come from the report closest to the event.
     expect(score(c, NO_PREFERENCES, NOW)!.lead.source_id).toBe(2);
     expect(score(c, prefs({ hideSources: [1] }), NOW)!.headline).toBe("Strikes hit Kyiv again");
+  });
+
+  it("says when a story is about a place the reader chose", () => {
+    const c = { ...card(1, [article(1), article(2)]), places: ["africa"] };
+    const p = { ...NO_PREFERENCES, regions: ["africa"] };
+    expect(score(c, p, NOW)!.reasons[0]).toBe("About Africa, which you chose");
+    expect(isPersonal(p)).toBe(true);
   });
 
   it("uses another headline when the story's comes from a hidden outlet", () => {

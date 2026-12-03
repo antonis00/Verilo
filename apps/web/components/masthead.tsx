@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { PreferencesLink } from "@/components/preferences-link";
+import { SavedLink } from "@/components/saved-link";
 import { SearchBar } from "@/components/search-bar";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { NavList, SectionsFrame, TopicNav, type NavItem } from "@/components/topic-nav";
@@ -97,9 +98,15 @@ async function ReaderLinks() {
         </Link>
       ) : null}
       {reader ? (
-        <PreferencesLink />
+        <span className="flex items-center gap-1">
+          <SavedLink />
+          <PreferencesLink />
+        </span>
       ) : (
-        <Link href="/sign-in" className="quiet-link font-semibold">
+        <Link
+          href="/sign-in"
+          className="quiet-link inline-flex min-h-11 items-center font-semibold"
+        >
           Sign in
         </Link>
       )}

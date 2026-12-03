@@ -3,7 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { FrontPage } from "@/components/front-page";
 import { OwnItems } from "@/components/own-items";
 import { getReader } from "@/lib/auth";
-import { NO_PREFERENCES, rank } from "@/lib/feed";
+import { isPersonal, NO_PREFERENCES, rank } from "@/lib/feed";
 import { cacheStories, candidateCards, topicNames } from "@/lib/news";
 import { ownItems, ownSources } from "@/lib/own-sources-db";
 import { toRanking } from "@/lib/preferences";
@@ -38,6 +38,7 @@ async function GeneralFront() {
         topicNames={names}
         now={now}
         personal={false}
+        since
       />
     </>
   );
@@ -57,7 +58,7 @@ async function ReaderFront() {
     ownItems(FROM_YOURS),
   ]);
   const prefs = toRanking(saved.input);
-  const personal = prefs.followTopics.length > 0 || prefs.followSources.length > 0;
+  const personal = isPersonal(prefs);
   return (
     <>
       {shouldRemind(reader.trial) ? <TrialNotice line={trialLine(reader.trial)!} /> : null}
@@ -66,6 +67,7 @@ async function ReaderFront() {
         topicNames={names}
         now={now}
         personal={personal}
+        since
         extra={
           own.sources.length && items.length ? (
             <FromYourSources>

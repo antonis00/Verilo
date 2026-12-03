@@ -7,6 +7,7 @@
 // outlet in the first TOP_WINDOW cards, and a few widely covered stories outside the reader's
 // interests in "Also important today", so the feed never becomes a bubble.
 
+import { REGION_LABEL } from "@/lib/regions";
 import type { Kind, Lean, Tier } from "@/lib/sources";
 
 export type CardArticle = {
@@ -184,6 +185,8 @@ export function score(
   if (topicHit !== undefined)
     reasons.push(`You follow ${topicNames.get(topicHit) ?? "this topic"}`);
   if (sourceHit) reasons.push(`From ${sourceHit.source}, which you follow`);
+  const place = card.places?.find((r) => regions.has(r));
+  if (place) reasons.push(`About ${REGION_LABEL[place] ?? place}, which you chose`);
   if (outlets >= ALSO_IMPORTANT_MIN_OUTLETS) reasons.push(`Covered by ${outlets} outlets`);
 
   const lead = chooseLead(visible, followedSources);
@@ -200,6 +203,10 @@ export function score(
   };
 }
 
+// Whether a reader chose anything that shapes the page towards them.
+export const isPersonal = (p: Preferences): boolean =>
+  p.followTopics.length > 0 || p.followSources.length > 0 || p.regions.length > 0;
+
 export type FrontPage = { top: Ranked[]; alsoImportant: Ranked[] };
 
 export function rank(
@@ -209,7 +216,7 @@ export function rank(
   options: { limit?: number; topicNames?: Map<number, string> } = {},
 ): FrontPage {
   const limit = options.limit ?? 24;
-  const personal = p.followTopics.length > 0 || p.followSources.length > 0;
+  const personal = isPersonal(p);
   const scored = cards
     .map((c) => score(c, p, now, options.topicNames))
     .filter((r): r is Ranked => r !== null)

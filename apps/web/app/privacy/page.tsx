@@ -142,10 +142,12 @@ export default function PrivacyPage() {
             Cookies and storage in your browser
           </h2>
           <p className="mt-3">
-            We use only what the site needs to work: a cookie that keeps you signed in, and a
-            setting in your browser that remembers whether you chose the light or dark theme. No
-            advertising or tracking cookies, and no analytics. Because these are strictly necessary,
-            we don&rsquo;t ask for consent to them; if that ever changes, we will ask first.
+            We use only what the site needs to work: a cookie that keeps you signed in, and, kept in
+            your browser and never sent to us, whether you chose the light or dark theme, which
+            stories your front page showed on your last visits and which ones you opened (so it can
+            say what is new), and your answers while you set up. No advertising or tracking cookies,
+            and no analytics. Because these are strictly necessary, we don&rsquo;t ask for consent
+            to them; if that ever changes, we will ask first.
           </p>
         </section>
 

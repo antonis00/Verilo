@@ -4,6 +4,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
 import { StorySummary } from "@/components/story-summary";
 import { ReportMistake } from "@/components/report-mistake";
+import { MarkRead } from "@/components/visit";
 import { SaveStory } from "@/components/save-story";
 import { getReader } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -212,8 +213,9 @@ async function Story({ params }: Pick<PageProps<"/story/[id]">, "params">) {
 
   return (
     // Wide screens: the story on the left, who reported it in a column on the right that stays in
-    // view. A phone: the headline, who reported it, then the story.
+    // view. A phone: the headline, the summary, who reported it, then each report.
     <article className="py-4 md:py-8 lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-x-14 xl:grid-cols-[minmax(0,1fr)_19rem] xl:gap-x-20">
+      <MarkRead id={card.id} />
       <div className="lg:col-start-1">
         {topic !== undefined && names.get(topic) ? (
           <p className="kicker">{names.get(topic)}</p>
@@ -258,12 +260,6 @@ async function Story({ params }: Pick<PageProps<"/story/[id]">, "params">) {
         ))}
       </div>
 
-      <aside className="mt-8 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-2">
-        <div className="lg:sticky lg:top-8">
-          <Coverage outlets={newsOutlets} />
-        </div>
-      </aside>
-
       <div className="lg:col-start-1">
         {card.summary ? (
           <section
@@ -276,7 +272,15 @@ async function Story({ params }: Pick<PageProps<"/story/[id]">, "params">) {
             <StorySummary summary={card.summary} articles={card.articles} />
           </section>
         ) : null}
+      </div>
 
+      <aside className="mt-8 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mt-2">
+        <div className="lg:sticky lg:top-8">
+          <Coverage outlets={newsOutlets} />
+        </div>
+      </aside>
+
+      <div className="lg:col-start-1">
         <section
           aria-labelledby="coverage-title"
           className="mt-10 border-t-[3px] border-double border-ink pt-6"

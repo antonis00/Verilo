@@ -20,8 +20,17 @@ test("a reader saves a story and finds it in Saved stories", async ({ page }, in
       "true",
     );
     await page.goto("/preferences");
-    await page.getByRole("link", { name: "Saved stories" }).click();
+    await page.getByRole("link", { name: "Saved stories" }).last().click();
     await expect(page.getByRole("link", { name: headline })).toBeVisible();
+
+    // The masthead's bookmark leads here too, and Remove takes a story off.
+    await page.goto("/");
+    await page.getByRole("link", { name: "Saved stories" }).click();
+    await page.getByRole("button", { name: `Remove ${headline}` }).click();
+    await expect(page.getByText("Nothing saved yet.")).toBeVisible();
+    await page.goto(`/story/${storyId}`);
+    await page.getByRole("button", { name: "Save for later" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
 
     // Unsaving takes it off the list.
     await page.goto(`/story/${storyId}`);
