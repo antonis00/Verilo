@@ -125,3 +125,25 @@ def test_every_decision_names_its_rule_in_plain_words():
 )
 def test_analysis_and_live_pieces_are_told_from_news(url, title, snippet, kind):
     assert classify(url, title, (), snippet)[0] == kind
+
+
+# Opinion that had passed as news (Dec 2026): an editorial and a column had fed a summary.
+SIGNS = [
+    ("https://www.dawn.com/news/1/cop-collapse", "COP collapse", "THE collapse of talks", OPINION),
+    ("https://www.dawn.com/news/2/climate", "World crosses 2C", "PARIS: Global heat rose", NEWS),
+    ("https://www.stuff.co.nz/sport/1/x", "Get nasty", "OPINION: The people demand", OPINION),
+    ("https://www.stuff.co.nz/biz/1/x", "Too big to fail", "ANALYSIS: Reports of", "analysis"),
+    ("https://www.dailymaverick.co.za/opinionista/x/", "Baboons", "The decision", OPINION),
+    ("https://www.dailymaverick.co.za/article/x/", "FALLING FLAT OP-ED: Beer", "Tax", OPINION),
+    ("https://nation.africa/kenya/blogs-opinion/blogs/x", "Why it matters", "The", OPINION),
+    ("https://www.bloomberg.com/news/videos/opinion-gta-video", "GTA Blurs", "Once", OPINION),
+    ("https://www.theguardian.com/business/x", "Burnham must choose | Nils Pratley", "", OPINION),
+    ("https://www.bloomberg.com/news/videos/y", "Dell Raises Outlook | Closing Bell", "", NEWS),
+    ("https://www.cbsnews.com/video/z", "Trump meets Xi | Special Report", "", NEWS),
+    ("https://www.bloomberg.com/news/w", "Dollar Gains: Market Analysis", "", "analysis"),
+]
+
+
+@pytest.mark.parametrize(("url", "title", "snippet", "expected"), SIGNS)
+def test_signs_of_opinion_in_links_headlines_and_excerpts(url, title, snippet, expected):
+    assert classify(url, title, [], snippet)[0] == expected

@@ -22,7 +22,7 @@ ANALYSIS, LIVE = "analysis", "live"
 OPINION_PATHS = {
     "opinion", "opinions", "commentisfree", "comment", "editorial", "editorials", "op-ed",
     "oped", "op-eds", "columns", "column", "columnists", "letters", "voices", "views",
-    "perspectives", "leaders", "review", "reviews",
+    "perspectives", "leaders", "review", "reviews", "opinionista", "blogs-opinion",
 }  # fmt: skip
 
 # Headlines that announce opinion, each with the plain description recorded as the reason.
@@ -36,6 +36,7 @@ OPINION_TITLES = [
         r"[|–—-]\s*([\w' ]+ )?(opinion|letters?|editorial|comment|column)\s*$",
     ),
     ("headline is an editorial (“The … view on …”)", r"^the [\w’' .]+ view on "),
+    ("headline is labelled OP-ED", r"\bop-ed\s*:"),
     ("headline is a letter to the editor", r"^letters? to the editor"),
     # Reviews are a critic's opinion of a film, book, game or show.
     ("headline is a review (“Review:”)", r"\breview\s*:|^review\b"),
@@ -67,6 +68,7 @@ SPONSORED_TAGS = {"sponsored", "paid content", "paid post", "partner content", "
 ANALYSIS_PATHS = {"analysis", "news-analysis", "the-big-read", "long-read", "longread"}
 ANALYSIS_TITLES = [
     ("headline starts with Analysis:", r"^(news )?analysis\s*[:|\u2013\u2014-]"),
+    ("headline ends with : Market Analysis", r":\s*market analysis\s*$"),
     ("headline ends with | Analysis", r"[|\u2013\u2014-]\s*analysis\s*$"),
 ]
 ANALYSIS_TAGS = {"analysis", "news analysis"}
@@ -102,6 +104,16 @@ _WRITES = re.compile(r"\b(writes|argues)\s+[A-Z][a-z]+(?:\s+[A-Z][\w'-]+)+")
 _SPONSORED_TITLES = [(label, re.compile(p, re.IGNORECASE)) for label, p in SPONSORED_TITLES]
 
 
+# The excerpt's own label, in capitals: "OPINION: The people of this country demand...".
+_LABEL = re.compile(r"\s*(OPINION|COMMENT|EDITORIAL|COLUMN|REVIEW|PERSPECTIVE|ANALYSIS)\s*[:|–—-]")
+# Outlets that sign columns, and only columns, at the end of the headline: "... | Nils Pratley".
+_BYLINE = re.compile(r"\| [A-Z][\w'’.-]+(?: [A-Z][\w'’.-]+){1,3}$")
+_BYLINE_SITES = re.compile(r"//(?:www\.)?theguardian\.com/|//(?:www\.)?foxnews\.com/outkick")
+# Dawn opens editorials and columns with a word in capitals ("THE collapse of climate talks..."),
+# and news with a dateline ("PARIS: ...").
+_DAWN = re.compile(r"[A-Z]{2,}[A-Z'’]* [a-z]")
+
+
 def _segments(url: str) -> list[str]:
     return [s.lower() for s in urlsplit(url).path.split("/") if s]
 
@@ -129,6 +141,16 @@ def classify(
     for label, pattern in _OPINION_TITLES:
         if pattern.search(title):
             return OPINION, label
+    for seg in segments:
+        if seg.startswith("opinion-") or seg.endswith("-sketch"):
+            return OPINION, f"link path /{seg[:60]}/"
+    own_label = _LABEL.match(snippet)
+    if own_label and own_label[1] != "ANALYSIS":
+        return OPINION, f"excerpt starts with {own_label[1]}:"
+    if _BYLINE_SITES.search(url) and _BYLINE.search(title):
+        return OPINION, "headline signed by a columnist"
+    if urlsplit(url).netloc.endswith("dawn.com") and _DAWN.match(snippet):
+        return OPINION, "opens like this paper's editorials"
     if hit := lowered_tags & OPINION_TAGS:
         return OPINION, f"feed category “{sorted(hit)[0]}”"
 
@@ -147,6 +169,8 @@ def classify(
     for label, pattern in _ANALYSIS_TITLES:
         if pattern.search(title):
             return ANALYSIS, label
+    if own_label:
+        return ANALYSIS, "excerpt starts with ANALYSIS:"
     if _WRITES.search(snippet) or _WRITES.search(title):
         return ANALYSIS, "signed: “writes …”"
     if hit := lowered_tags & ANALYSIS_TAGS:
