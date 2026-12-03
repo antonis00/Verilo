@@ -18,7 +18,9 @@ test("the desk is not found for visitors and ordinary readers", async ({ page },
   await signIn(page, `${unique("reader", info.project.name)}@example.com`);
   const stillMissing = await page.goto("/desk");
   expect(stillMissing?.status()).toBe(404);
-  await expect(page.getByRole("navigation", { name: "Account" })).not.toContainText("Desk");
+  const account = page.getByRole("navigation", { name: "Account" });
+  await expect(account.getByRole("link", { name: "Preferences" })).toBeVisible();
+  await expect(account.getByRole("link", { name: "Desk" })).toHaveCount(0);
 });
 
 test("an editor sees stories with their outlets, leans, opinion labels and summary status", async ({
@@ -39,7 +41,8 @@ test("an editor sees stories with their outlets, leans, opinion labels and summa
     );
     await page.goto("/desk");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("The desk");
-    await expect(page.getByRole("navigation", { name: "Account" })).toContainText("Desk");
+    const account = page.getByRole("navigation", { name: "Account" });
+    await expect(account.getByRole("link", { name: "Desk" })).toBeVisible();
 
     const story = page
       .getByRole("region", { name: "Stories" })

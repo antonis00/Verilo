@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { DeskLink } from "@/components/desk-link";
 import { PreferencesLink } from "@/components/preferences-link";
 import { SavedLink } from "@/components/saved-link";
 import { SearchBar } from "@/components/search-bar";
@@ -92,13 +93,9 @@ async function ReaderLinks() {
   const reader = await getReader();
   return (
     <nav aria-label="Account" className="flex items-center gap-5">
-      {reader?.isEditor ? (
-        <Link href="/desk" className="quiet-link">
-          Desk
-        </Link>
-      ) : null}
       {reader ? (
         <span className="flex items-center gap-1">
+          {reader.isEditor ? <DeskLink /> : null}
           <SavedLink />
           <PreferencesLink />
         </span>
