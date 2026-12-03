@@ -46,6 +46,7 @@ export const COUNTRY_LABEL: Record<string, string> = {
   IT: "Italy",
   ES: "Spain",
   PL: "Poland",
+  EE: "Estonia",
   QA: "Qatar",
   AE: "UAE",
   SA: "Saudi Arabia",

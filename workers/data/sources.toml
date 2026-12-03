@@ -1107,3 +1107,29 @@ basis = "Small news agency covering South America and the South Atlantic; tier 3
 feeds = [
   { url = "https://en.mercopress.com/rss", section = "top", poll = 120 },
 ]
+
+[[source]]
+slug = "focus-taiwan"
+name = "Focus Taiwan (CNA)"
+homepage = "https://focustaiwan.tw"
+country = "TW"
+kind = "wire"
+tier = 1
+lean = "center"
+basis = "English service of the Central News Agency, Taiwan's publicly funded national news agency; a wire service, so part of the fact base. On relations with China it reports from Taiwan's side."
+feeds = [
+  { url = "https://feeds.feedburner.com/rsscna/engnews", section = "top", poll = 15 },
+]
+
+[[source]]
+slug = "err-news"
+name = "ERR News"
+homepage = "https://news.err.ee"
+country = "EE"
+kind = "public_broadcaster"
+tier = 1
+lean = "center"
+basis = "English service of Estonia's public broadcaster, independent by law."
+feeds = [
+  { url = "https://news.err.ee/rss", section = "top", poll = 15 },
+]
