@@ -13,7 +13,7 @@ export function SiteFooter() {
         </p>
         <nav aria-label="Footer" className="flex gap-5">
           <Link href="/about" className="quiet-link">
-            How Verilo works
+            How it works
           </Link>
           <Link href="/corrections" className="quiet-link">
             Corrections

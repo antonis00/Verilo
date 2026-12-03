@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "How Verilo works",
+  title: "How it works",
   description:
     "One story per event, summaries that cite their sources, outlets you can see and choose, and a front page that ends.",
 };
@@ -36,7 +36,7 @@ export default function AboutPage() {
         className="grid gap-8 border-b border-rule pb-10 md:grid-cols-12 md:gap-10"
       >
         <div className="md:col-span-8">
-          <p className="kicker">How Verilo works</p>
+          <p className="kicker">How it works</p>
           <h1 id="lead-title" className="mt-3 text-3xl md:text-4xl">
             One story per event, not ten copies of the same article
           </h1>

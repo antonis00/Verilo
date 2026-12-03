@@ -117,7 +117,7 @@ function Invite() {
         <span className="font-semibold">Make this front page yours.</span>{" "}
         <span className="text-ink-muted">
           Choose topics, places and outlets in under a minute.{" "}
-          <Link href="/about">How Verilo works</Link>
+          <Link href="/about">How it works</Link>
         </span>
       </p>
       <Link href="/welcome" className="button">

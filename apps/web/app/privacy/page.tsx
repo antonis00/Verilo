@@ -181,8 +181,8 @@ export default function PrivacyPage() {
             Your front page and briefing are ordered by rules that use the choices you made (for
             example, stories on topics you follow rank higher). This shapes what you see first; it
             never makes decisions about you with legal or similarly significant effects. The rules
-            are explained on <Link href="/about">How Verilo works</Link>, and every story says why
-            it is on your page.
+            are explained on <Link href="/about">How it works</Link>, and every story says why it is
+            on your page.
           </p>
         </section>
 
