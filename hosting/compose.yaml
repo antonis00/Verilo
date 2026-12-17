@@ -1,0 +1,178 @@
+# Verilo on a Linux server, behind the shared Caddy proxy (hosting/proxy). See hosting/HOSTING.md.
+#   hosting/setup-env.sh    once: makes hosting/.env with every secret
+#   hosting/deploy.sh       builds, migrates, starts and checks it; run it again to update
+# Only the website joins the proxy's network; the database and sign-in services have no way in from outside.
+name: verilo
+
+# Every service restarts after a crash or a reboot, and keeps at most 30 MB of logs
+x-restart: &restart
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    <<: *restart
+    image: supabase/postgres:17.12.0.000
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "log_min_messages=fatal"]
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      PGPORT: 5432
+      POSTGRES_PORT: 5432
+      PGDATABASE: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run hosting/setup-env.sh}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?run hosting/setup-env.sh}
+      JWT_EXP: 3600
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+      - ./db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Sign-in (GoTrue), set as supabase/config.toml has it, with the real domain and mail server
+  auth:
+    <<: *restart
+    image: supabase/gotrue:v2.198.0
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: https://${VERILO_DOMAIN}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_SITE_URL: https://${VERILO_DOMAIN}
+      GOTRUE_URI_ALLOW_LIST: https://${VERILO_DOMAIN}/auth/confirm
+      GOTRUE_DISABLE_SIGNUP: ${VERILO_SIGNUPS_CLOSED:-true}
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
+      GOTRUE_MAILER_OTP_EXP: 3600
+      GOTRUE_MAILER_SUBJECTS_MAGIC_LINK: Your Verilo sign-in link
+      GOTRUE_MAILER_SUBJECTS_CONFIRMATION: Your Verilo sign-in link
+      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: http://gateway:8000/templates/magic_link.html
+      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: http://gateway:8000/templates/magic_link.html
+      GOTRUE_SMTP_HOST: ${SMTP_HOST}
+      GOTRUE_SMTP_PORT: ${SMTP_PORT:-587}
+      GOTRUE_SMTP_USER: ${SMTP_USER}
+      GOTRUE_SMTP_PASS: ${SMTP_PASSWORD}
+      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_ADMIN_EMAIL}
+      GOTRUE_SMTP_SENDER_NAME: ${SMTP_SENDER_NAME:-Verilo}
+      GOTRUE_SMTP_MAX_FREQUENCY: ${AUTH_EMAIL_GAP:-60s}
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: ${AUTH_EMAILS_PER_HOUR:-60}
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: "true"
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: 10
+      GOTRUE_PASSWORD_MIN_LENGTH: 6
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9999/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # The database's API (PostgREST), as supabase/config.toml's [api] has it
+  rest:
+    <<: *restart
+    image: postgrest/postgrest:v16.5
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,graphql_public
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_MAX_ROWS: 1000
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_APP_SETTINGS_JWT_SECRET: ${JWT_SECRET}
+      PGRST_APP_SETTINGS_JWT_EXP: 3600
+
+  # The /auth/v1 and /rest/v1 paths supabase-js expects, inside this network only (hosting/gateway/Caddyfile)
+  gateway:
+    <<: *restart
+    image: caddy:2.10-alpine
+    depends_on: [auth, rest]
+    volumes:
+      - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../supabase/templates:/templates:ro
+
+  web:
+    <<: *restart
+    build:
+      context: ../apps/web
+      args:
+        # Only the website's server talks to Supabase, so it uses the internal address
+        NEXT_PUBLIC_SUPABASE_URL: http://gateway:8000
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY:?run hosting/setup-env.sh}
+        NEXT_PUBLIC_SITE_URL: https://${VERILO_DOMAIN}
+        NEXT_PUBLIC_CONTACT_EMAIL: ${NEXT_PUBLIC_CONTACT_EMAIL:-}
+        NEXT_PUBLIC_OPERATOR: ${NEXT_PUBLIC_OPERATOR:-}
+        NEXT_PUBLIC_GOVERNING_LAW: ${NEXT_PUBLIC_GOVERNING_LAW:-}
+    image: verilo-web:latest
+    depends_on: [gateway]
+    environment:
+      SUPABASE_SECRET_KEY: ${SERVICE_ROLE_KEY:?run hosting/setup-env.sh}
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET}
+      BRIEFING_SECRET: ${BRIEFING_SECRET}
+      UNSUBSCRIBE_SECRET: ${UNSUBSCRIBE_SECRET}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      BRIEFING_FROM: ${BRIEFING_FROM}
+    networks:
+      default:
+      web:
+        aliases: [verilo-web]
+
+  # The news pipeline: a round every minute. Its AI settings and keys are in workers/.env, as on Windows.
+  workers:
+    <<: *restart
+    build: ../workers
+    image: verilo-workers:latest
+    depends_on:
+      db: { condition: service_healthy }
+    env_file:
+      - path: ../workers/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      VERILO_REVALIDATE_URL: http://web:3001/api/revalidate
+      VERILO_REVALIDATE_SECRET: ${REVALIDATE_SECRET}
+      VERILO_BRIEFING_URL: http://web:3001/api/briefing/run
+      VERILO_BRIEFING_SECRET: ${BRIEFING_SECRET}
+      VERILO_HEARTBEAT_URL: ${VERILO_HEARTBEAT_URL:-}
+      OLLAMA_BASE_URL: http://ollama:11434/v1
+    volumes:
+      - model-cache:/cache
+
+  # Optional: the local AI model for tags (COMPOSE_PROFILES=ollama in hosting/.env)
+  ollama:
+    <<: *restart
+    image: ollama/ollama:0.24.0
+    profiles: [ollama]
+    volumes:
+      - ollama:/root/.ollama
+
+networks:
+  web:
+    external: true
+    name: web
+
+volumes:
+  db-data:
+  model-cache:
+  ollama:

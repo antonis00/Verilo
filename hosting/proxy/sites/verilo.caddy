@@ -1,0 +1,5 @@
+# Verilo. VERILO_DOMAIN is in the proxy's .env (deploy.sh writes it from hosting/.env).
+{$VERILO_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy verilo-web:3001
+}

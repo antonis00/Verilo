@@ -1,0 +1,22 @@
+# Verilo's private Supabase gateway, in place of Kong: the same /auth/v1 and /rest/v1 paths the supabase-js client
+# uses, on the internal network only (no port is published). Only the website's server and the sign-in service
+# reach it; visitors' browsers never talk to Supabase.
+{
+	admin off
+	auto_https off
+}
+
+:8000 {
+	handle_path /auth/v1/* {
+		reverse_proxy auth:9999
+	}
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	# The sign-in email, which the sign-in service fetches by address (GOTRUE_MAILER_TEMPLATES_*)
+	handle_path /templates/* {
+		root * /templates
+		file_server
+	}
+	respond 404
+}

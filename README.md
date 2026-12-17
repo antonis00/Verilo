@@ -30,6 +30,11 @@ cp .env.example .env                                 # AI provider and keys
 
 Emails sent locally (sign-in links, briefings) appear at http://127.0.0.1:54324.
 
+## Run it on a Linux server
+
+`hosting/` runs Verilo with Docker on a rented server with your own domain: the website, the pipeline, Supabase and
+an HTTPS proxy. See [hosting/HOSTING.md](hosting/HOSTING.md).
+
 ## Tests
 
 ```sh
